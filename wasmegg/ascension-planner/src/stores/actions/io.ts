@@ -151,7 +151,8 @@ export function importPlanLogic(jsonString: string) {
     const mergedActions: Action[] = [];
     for (let i = 0; i < data.actions.length; i++) {
       const action = data.actions[i];
-      if (action.type === 'wait_for_time') {
+      // Availability holds stay their own row: they explain why the next action is late.
+      if (action.type === 'wait_for_time' && !action.payload.availability) {
         const nextAction = data.actions[i + 1];
         if (nextAction && ['buy_research', 'buy_hab', 'buy_vehicle', 'buy_train_car', 'buy_silo'].includes(nextAction.type)) {
           nextAction.totalTimeSeconds = (nextAction.totalTimeSeconds || 0) + (action.totalTimeSeconds || 0);

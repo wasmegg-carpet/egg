@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto';
 import { deriveNextStartState, runAscensionFromC3Variant, runUntilShift } from '@/auto/ascension';
 import { runC3Variants } from '@/auto/shifts/c3';
-import { TIER_13_MIN_STARTING_TE } from '@/auto/startingTE';
+import { TIER_13_MIN_STARTING_TE } from '@/buildTable/cell';
 import type { Action } from '@/types/actions/meta';
 import type { AscensionSummary, EngineState, SimulationContext } from '@/auto/types';
 

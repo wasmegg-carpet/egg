@@ -93,8 +93,9 @@ adds an action type classify it.
 - In code, a shift's class comes from whether the shift it leaves or enters still has purchases (before or after
   the build-phase end), not from its action type alone. `classOf(action, phase)` instead of a bare lookup.
 
-The table also gets an `isPlayerAction(type)` helper. It replaces `IDLE_ACTION_TYPES` in `advanceTime.ts`,
-which is the same idea, defined locally.
+The table also gets an `isPlayerAction(type)` helper. *Phase 2:* `IDLE_ACTION_TYPES` in `advanceTime.ts` is
+**kept** as it is. It is narrower (it stops at a `notification` or `modify_bank`), and swapping it for
+`!isPlayerAction` would change defer-for-earnings credits, i.e. plans with no schedule.
 
 ## 5. Simulator rules (AAP)
 
@@ -104,10 +105,14 @@ Today: `timeToSave = (price - bank) / earnings`, then wait, then buy. New: the b
 `nextAllowed(c, t + timeToSave, 'build')`. Money keeps accruing during the gap at the flat rate, uncapped. When the player
 comes back with a pile of bank, several purchases go at the same instant, which is correct.
 
-The gap becomes a new **`wait_for_availability`** action (payload: level waited for, wall seconds, schedule
-reason such as "Weekly: Sun 22:00–06:00" or "Date: 2026-12-25"). It is idle in the engine, like `wait_for_time`,
-but readable in the UI and in exports. A new `ActionType` touches the exhaustive maps, ActionHistory display,
-export/import and the manual planner's replay (a no-op). Small, but listed so nothing is missed.
+The gap becomes a **`wait_for_time` action with `payload.availability`** set (`AvailabilityHold`: what was
+held, the level it needed, the blocked stretch, and the date when a date caused it). *Decided during phase 2:*
+the plan first proposed a new `wait_for_availability` action type, but the replay engine, executors and
+`ActionType` maps live in the shared `lib/planners` (the ENL planner uses them too). A marked `wait_for_time` is
+already a no-op wait everywhere, survives export unchanged, and needs only an optional payload field plus a
+display branch in the shared `wait_for_time` executor. `isAvailabilityHold` / `countAvailabilityHolds`
+(`actions.ts`) find them. The manual planner's import (`stores/actions/io.ts`) no longer folds a hold into the
+next purchase.
 
 Where this goes: `advanceTimeFlat` / `advanceTimeWithBoundaries` (`shifts/helpers/advanceTime.ts`) get a "wait
 until class X is allowed" sibling, and the buy helpers (`milestones.ts`, `vehicles.ts`, `habs.ts`, `silos.ts`,
@@ -249,7 +254,7 @@ still works, but:
 |---|---|---|
 | 0 | Settle the §9 questions | This doc updated |
 | 1 | `lib/availability`: types, compile, queries, DST tests (spring forward / fall back, a date override over a weekly hour, horizon extension) | Pure module + specs. **Done** |
-| 2 | Action classification `Record<ActionType, ActionClass>`, `isPlayerAction`, replace `IDLE_ACTION_TYPES`; add the `wait_for_availability` action type end to end | Typecheck green, no behavior change |
+| 2 | Action classification `Record<ActionType, ActionClass>`, `isPlayerAction`; availability holds as marked `wait_for_time` | Typecheck green, no behavior change. **Done** |
 | 3 | Simulator: purchases wait (5.1), budgets in available time (5.2), sale anchoring (5.3), TE-phase shifts (5.5), between ascensions (5.6) | **Golden test: no schedule → byte-identical actions on existing specs** |
 | 4 | AAP UI: editor, store, inputs, results display | Usable in AAP |
 | 5 | Chain Finder onto the shared schedule + migration | Old filters keep working |

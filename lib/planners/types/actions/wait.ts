@@ -7,6 +7,22 @@
  */
 export interface WaitForTimePayload {
   totalTimeSeconds: number;
+  /** Set when the auto planner held the next action for the player's availability schedule
+   *  (ascension-planner `lib/availability`). Absent on every other wait. */
+  availability?: AvailabilityHold;
+}
+
+/** Why a wait was held for the player's schedule. */
+export interface AvailabilityHold {
+  /** What the held action needed: 'all' (a build or prestige) or 'shift' (a TE-phase shift). */
+  need: 'all' | 'shift';
+  /** What kind of action was held. */
+  held: 'build' | 'shift' | 'prestige';
+  /** The blocked stretch the wait sat out, [from, to) unix seconds. */
+  from: number;
+  to: number;
+  /** The schedule's date that blocked it (YYYY-MM-DD), when a date did rather than the weekly hours. */
+  date?: string;
 }
 
 /**
