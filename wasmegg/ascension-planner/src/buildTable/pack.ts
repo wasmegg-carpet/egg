@@ -71,11 +71,11 @@ export function unpackTable(bytes: Uint8Array): { header: Record<string, unknown
         builds.push({
           sales: flags % 8,
           tier13: (flags & 8) !== 0,
-          ...((flags & 16) !== 0 ? { humilityFirst: true } : {}),
           waitStart: body[at + 1],
           saleEnd: body[at + 2],
           peakELR: body[at + 3],
           delivered: Array.from(body.subarray(at + 4, at + 4 + EGG_ORDER.length)),
+          ...((flags & 16) !== 0 ? { humilityFirst: true } : {}),
         });
       }
       cells.push({ te, h, builds });

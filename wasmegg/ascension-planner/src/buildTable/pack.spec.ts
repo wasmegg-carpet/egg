@@ -8,6 +8,8 @@ const build = (n: number) => ({
   saleEnd: 2000 + n,
   peakELR: 3.5 + n,
   delivered: [1, 2, 3, 4, 5].map(e => e * 1e9 + n),
+  // Written last, the way cell.ts writes it: checkPacked compares JSON, so key order matters.
+  ...(n % 5 === 0 ? { humilityFirst: true } : {}),
 });
 
 describe('unpackTable', () => {
