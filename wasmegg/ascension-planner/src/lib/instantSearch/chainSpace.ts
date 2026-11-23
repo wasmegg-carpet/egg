@@ -258,7 +258,7 @@ export function enumerateChains(
     const last = i === n - 1;
     if (last) {
       // Only the target is wanted: priced straight there, as the finder prices a chain.
-      const pr = priceLeg(table, item.te, item.time, item.delivered, final, o.avoid, item.farm);
+      const pr = priceLeg(table, item.te, item.time, item.delivered, final, o.avoid, item.farm, o.tableSchedule);
       if (!pr || pr.end > limit || hit(mask, pr.start) !== all) return;
       at[i] = final;
       when[i] = pr.start;
@@ -296,7 +296,8 @@ export function enumerateChains(
           m
         );
       },
-      highest
+      highest,
+      o.tableSchedule
     );
   };
 

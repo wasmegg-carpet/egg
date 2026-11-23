@@ -14,6 +14,7 @@
 import { getTimezoneOffsetAt, PACIFIC_TIMEZONE } from 'lib/planners/events';
 import { TE_BREAKPOINTS } from '@/lib/truthEggs';
 import type { BuildParams } from '@/buildTable/cell';
+import { nextAllowedAt, type CompiledAvailability } from '@/lib/availability/schedule';
 import type { VirtueEgg } from '@/types';
 
 export type { BuildParams };
@@ -79,7 +80,8 @@ export function rebase(b: BuildParams, te: number, delivered: number[]): BuildPa
  * cannot carry that much TE. `lateBy`: seconds into the table's hour it really starts, which moves the
  * sale's end that much sooner.
  */
-export function tailTo(p: BuildParams, target: number, lateBy = 0): Tail | null {
+export function tailTo(p: BuildParams, target: number, lateBy = 0, sched?: TailSchedule): Tail | null {
+  if (sched) return scheduledTail(p, target, lateBy, sched);
   // `sweepTails` for the one target, without its arrays: the same steps in the same order, so the
   // same numbers to the bit (precomputedLeg.spec.ts). The route finder's hold pass prices many.
   const d = p.delivered;
@@ -125,10 +127,15 @@ export function tailTo(p: BuildParams, target: number, lateBy = 0): Tail | null 
 }
 
 /** The fastest of a start's builds to `target` (least time, the first of equals), or null. */
-export function bestTailTo(builds: BuildParams[], target: number, lateBy = 0): (Tail & { build: BuildParams }) | null {
+export function bestTailTo(
+  builds: BuildParams[],
+  target: number,
+  lateBy = 0,
+  sched?: TailSchedule
+): (Tail & { build: BuildParams }) | null {
   let best: (Tail & { build: BuildParams }) | null = null;
   for (const b of builds) {
-    const t = tailTo(b, target, lateBy);
+    const t = tailTo(b, target, lateBy, sched);
     if (t && (!best || t.seconds < best.seconds)) best = { ...t, build: b };
   }
   return best;
@@ -238,7 +245,8 @@ export interface TailSweep {
  * TEs cheapest first, so it is worked out once: kindness's share of a goal m TEs up is how many of the
  * first m go to kindness, and the other four take the first TEs of the same order without kindness.
  */
-export function sweepTails(p: BuildParams, top: number, lateBy = 0, lowest?: number): TailSweep {
+export function sweepTails(p: BuildParams, top: number, lateBy = 0, lowest?: number, sched?: TailSchedule): TailSweep {
+  if (sched) return scheduledSweep(p, top, lateBy, lowest, sched);
   const d = p.delivered;
   const c = [0, 0, 0, 0, 0];
   let now = 0;
@@ -355,6 +363,116 @@ export function sweepTails(p: BuildParams, top: number, lateBy = 0, lowest?: num
     deliveredInto: deliveredFrom(ends),
     bytes: SWEEP_OVERHEAD + seconds.byteLength + endTE.byteLength + ends.byteLength,
   };
+}
+
+/**
+ * A table built for an availability schedule (header `availability`, buildTable/availability.ts):
+ * the leg's start (unix seconds) and the table's schedule laid out from the search's start. TE-phase
+ * shifts then wait for the schedule, which depends on when each one falls, so the goal-sharing
+ * shortcuts above don't hold: each target runs the simulator-matched `tailTo` of buildTable/cell.ts
+ * (buildTable/availability.spec.ts checks it against runAscension).
+ */
+export interface TailSchedule {
+  availability: CompiledAvailability;
+  start: number;
+}
+
+/** Wait orders as EGG_ORDER positions: K3's (Kindness first), or H1's when it does the build wait. */
+const WAIT_IDX = [1, 0, 2, 3, 4];
+const HUMILITY_FIRST_IDX = [4, 1, 0, 2, 3];
+
+/**
+ * buildTable/cell.ts `tailTo` with a schedule, in this file's arithmetic, for every target up to
+ * `now + span`: each egg's share of the goal is the greedy order among the eggs not yet waited on (what
+ * `distributeTargetTE` hands out), and a shift the schedule blocks waits, laying on the egg the farm is
+ * on, then shares again. An egg's counts change only on its own turn or while held on after it, and
+ * it shares in nothing by then, so each step's greedy order is the same for every target and is
+ * worked out once. scheduledTable.spec.ts checks it against cell.ts's version.
+ */
+function scheduledTails(p: BuildParams, lateBy: number, sched: TailSchedule, span: number): (target: number) => Tail | null {
+  const d0 = [0, 1, 2, 3, 4].map(e => p.delivered[e] || 0);
+  const rate = p.peakELR;
+  const saleEnd = p.saleEnd - lateBy;
+  const order = p.humilityFirst ? HUMILITY_FIRST_IDX : WAIT_IDX;
+  const first = order[0];
+  // counts[k][m]: order[k]'s TEs among the first m of the greedy order over order[k..].
+  const counts = order.map((egg, k) => {
+    const list = greedyOrder(d0, order.slice(k), Math.max(0, span));
+    const c = new Int16Array(list.length + 1);
+    for (let i = 0; i < list.length; i++) c[i + 1] = c[i] + (list[i] === egg ? 1 : 0);
+    return c;
+  });
+  return (target: number) => {
+    const d = d0.slice();
+    let current = first;
+    let t = p.waitStart;
+    const share = (k: number): number => {
+      let total = 0;
+      for (let e = 0; e < 5; e++) total += countTE(d[e]);
+      const left = target - total;
+      if (left <= 0) return 0;
+      const c = counts[k];
+      return c[Math.min(left, c.length - 1)];
+    };
+    for (let k = 0; k < 5; k++) {
+      const egg = order[k];
+      let need = share(k);
+      if (egg !== current && need > 0) {
+        const at = sched.start + t;
+        const held = nextAllowedAt(sched.availability, at, 'shift') - at;
+        if (held > 0) {
+          d[current] += rate * held;
+          t += held;
+          need = share(k);
+        }
+      }
+      let wait = egg === first ? Math.max(0, saleEnd - t) : 0;
+      if (need > 0) {
+        const tw = teWait(d[egg], rate, need);
+        if (!Number.isFinite(tw)) return null;
+        wait = Math.max(wait, tw);
+      }
+      if (wait > 0) {
+        d[egg] += rate * wait;
+        t += wait;
+      }
+      if (need > 0 || egg === first) current = egg;
+    }
+    let total = 0;
+    for (let e = 0; e < 5; e++) total += countTE(d[e]);
+    return total >= target ? { seconds: t, endTE: total, delivered: d } : null;
+  };
+}
+
+function scheduledTail(p: BuildParams, target: number, lateBy: number, sched: TailSchedule): Tail | null {
+  let now = 0;
+  for (let e = 0; e < 5; e++) now += countTE(p.delivered[e] || 0);
+  return scheduledTails(p, lateBy, sched, target - now)(target);
+}
+
+/** `sweepTails` with a schedule: every target in turn (slower; only scheduled tables come here). */
+function scheduledSweep(p: BuildParams, top: number, lateBy: number, lowest: number | undefined, sched: TailSchedule): TailSweep {
+  let now = 0;
+  for (let e = 0; e < 5; e++) now += countTE(p.delivered[e] || 0);
+  const from = Math.min(now + 1, lowest ?? now + 1);
+  const to = Math.max(from - 1, top);
+  const n = Math.max(0, to - from + 1);
+  const seconds = new Float64Array(n).fill(NaN);
+  const endTE = new Int16Array(n);
+  const ends = new Float64Array(5 * n);
+  const tails = scheduledTails(p, lateBy, sched, to - now);
+  // A target it can't reach reads as the eggs after the build's own waits (the counts asked of nothing).
+  const nothing = tails(now)?.delivered ?? p.delivered;
+  for (let i = 0; i < n; i++) {
+    const t = tails(from + i);
+    if (t) {
+      seconds[i] = t.seconds;
+      endTE[i] = t.endTE;
+    }
+    const d = t?.delivered ?? nothing;
+    for (let e = 0; e < 5; e++) ends[i * 5 + e] = d[e];
+  }
+  return { from, to, seconds, endTE, deliveredInto: deliveredFrom(ends), bytes: SWEEP_OVERHEAD + seconds.byteLength + endTE.byteLength + ends.byteLength };
 }
 
 /** `deliveredInto` in a scope of its own, so it keeps `ends` and nothing else. */

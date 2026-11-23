@@ -267,6 +267,31 @@ still works, but:
 6. **The last prestige is never held.** `routeFinder.ts` already doesn't hold the arrival at the last stop, which
    matches the AAP rule (§4).
 
+### 7.4 As built (phases 6-7)
+
+- `src/buildTable/availability.ts`: `tableAvailabilityOf` reads the player's week (dates dropped) at the
+  reference week into 168 Pacific-hour levels (`'0'`/`'1'`/`'2'`); cells simulate against that Pacific week.
+  Header field `availability: { weekly, timezone }`; `availabilityKey` (FNV-1a) names files (`-avail<key>`).
+- Prefix reuse with a schedule needs both the hour's and its seed's window (prefix + 4 h) all Available.
+  With the PLAN test schedule every seed hour is blocked, so nothing is reused (all 168 hours fresh per
+  TE); a nights-only schedule reused 58 of 168 at TE 250 with 0 `--verify` mismatches.
+- **Egg order flag.** When H1 does the build wait (no vehicles left for K3), the simulator waits on Humility
+  first. Without a schedule the order doesn't change the tail; with one it does (holds lay on whichever egg
+  the farm is on). Such builds get `humilityFirst`, packed as +16 in the flags slot, only in scheduled
+  tables, so unscheduled `table.bin` files are byte-identical. Readers decode it (`pack.ts`, `table.ts`).
+- `cell.ts` `tailTo(p, target, { start, availability })` matches `runAscension` with a schedule
+  (`buildTable/availability.spec.ts`). Chain Finder's `precomputedLeg.ts` has its own scheduled path
+  (`scheduledTails`), checked against it on 500+ (build, hour, target) cases. Tables without a schedule
+  stay on the untouched fast path; the pinned route-finder answers are unchanged.
+- **Cost:** a scheduled search runs about 6-7× slower than an unscheduled one (a full 200→490 search: 39 s
+  against 5.3 s, measured while 7 cores were busy). `chainSpace.ts`'s pruning bounds still use unscheduled
+  sweeps (`fillLegHours`), which is fine as a heuristic but not a strict bound.
+- **Holds can make a route sooner.** In the TE phase the farm never stops laying; a held shift only changes
+  which egg gets the eggs, and TE costs more eggs the higher an egg goes, so a schedule can end a route a
+  little earlier as well as later (measured: -3.6 h on a 4-ascension search).
+- Chain Finder warns when the loaded table's week differs from the player's, or when the player has a
+  schedule and the table has none (`scheduleWarnings`). Dates still only hold prestiges at search time.
+
 ## 8. Phases
 
 | # | Phase | Ends with |
@@ -277,8 +302,8 @@ still works, but:
 | 3 | Simulator: purchases wait (5.1), budgets in available time (5.2), sale anchoring (5.3), TE-phase shifts (5.5), between ascensions (5.6) | **Golden test: no schedule → byte-identical actions on existing specs**. **Done** (§5.3a) |
 | 4 | AAP UI: editor, store, inputs, results display | Usable in AAP. **Done** (screenshots: `out/availability-review/`, taken in Chain Finder, which needs no player) |
 | 5 | Chain Finder onto the shared schedule + migration | Old filters keep working. **Done**: its filters were never persisted, so nothing to migrate; the two old pickers are gone |
-| 6 | Table Builder: schedule input, schedule-aware cells, header field, prefix reuse, `tailTo` | `--verify` clean with a schedule |
-| 7 | Chain Finder reads the schedule from a custom table's header; mismatch warning | A custom table round-trips: build → save → search |
+| 6 | Table Builder: schedule input, schedule-aware cells, header field, prefix reuse, `tailTo` | `--verify` clean with a schedule. **Done** (§7.4) |
+| 7 | Chain Finder reads the schedule from a custom table's header; mismatch warning | A custom table round-trips: build → save → search. **Done** (§7.4); round trip with the overnight table pending |
 
 Scenario specs use the standard test account (max epic research and colleggtibles, ≥150 TE, all T4L artifacts)
 with "Sleep 22:00–05:00 daily, Shifts only". Check that:

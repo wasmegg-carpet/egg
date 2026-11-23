@@ -177,6 +177,8 @@ export interface Tail {
   seconds: number;
   /** TE when it ends. Usually the target; more when K3's wait for the sale overshoots it. */
   endTE: number;
+  /** Eggs delivered per egg when it ends, in `EGG_ORDER`. */
+  delivered: number[];
 }
 
 /**
@@ -228,5 +230,5 @@ export function tailTo(
     locked.push(egg);
   }
   const endTE = EGG_ORDER.reduce((n, e) => n + countTEThresholdsPassed(delivered[e] || 0), 0);
-  return endTE >= target ? { seconds: t, endTE } : null;
+  return endTE >= target ? { seconds: t, endTE, delivered: EGG_ORDER.map(e => delivered[e] || 0) } : null;
 }

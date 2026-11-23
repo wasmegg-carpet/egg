@@ -5,6 +5,7 @@
  *
  * The search itself runs on one Web Worker (workers/instantSearch.worker.ts) that keeps the table.
  */
+import { compileTableAvailability, tableAvailabilityOf, type TableAvailability } from '@/buildTable/availability';
 import { useAvailabilityStore } from '@/stores/availability';
 import { compileAvailability, type AvailabilitySchedule } from '@/lib/availability/schedule';
 import { HOURS_HORIZON_DAYS } from '@/lib/availability/localTime';
@@ -164,6 +165,20 @@ export interface BlockFilters {
   availability: string;
 }
 
+/** How a table's weekly schedule (header `availability`) and the player's own differ, one sentence each. */
+export function scheduleWarnings(table: TableAvailability | undefined, mine: TableAvailability | undefined): string[] {
+  if ((table?.weekly ?? '') === (mine?.weekly ?? '')) return [];
+  if (!table)
+    return [
+      "This table assumes you're always available: only prestiges keep to your schedule. Build a table for your week in Table Builder for exact timings.",
+    ];
+  return [
+    mine
+      ? "This table was built for a different weekly schedule than yours. The search times shifts by the table's; rebuild it in Table Builder for yours."
+      : "This table was built for a weekly schedule, and you have none set. The search times shifts by the table's schedule.",
+  ];
+}
+
 /** Every number of ascensions, 1 to MAX_ASCENSIONS. */
 export const ALL_COUNTS = () => Array.from({ length: MAX_ASCENSIONS }, (_, i) => i + 1);
 
@@ -237,7 +252,12 @@ export const useInstantSearchStore = defineStore('instantSearch', () => {
   const header = shallowRef<TableHeader | null>(null);
   /** What's missing or unexpected in the loaded table's header (buildTable/header.ts). */
   const headerWarnings = computed(() =>
-    header.value ? tableHeaderWarnings(header.value as unknown as Record<string, unknown>) : []
+    header.value
+      ? [
+          ...tableHeaderWarnings(header.value as unknown as Record<string, unknown>),
+          ...scheduleWarnings(header.value.availability, tableAvailabilityOf(availability.active)),
+        ]
+      : []
   );
   /** Simulator changes the loaded table doesn't have, oldest first (simChanges.ts). */
   const simChanges = computed(() => (header.value ? simChangesSince(header.value) : []));
@@ -732,6 +752,8 @@ export const useInstantSearchStore = defineStore('instantSearch', () => {
       ...(cont && current.value ? { contEgg: EGG_ORDER.indexOf(current.value.egg) } : {}),
       ...(asked.waitForEggs ? { waitForEggs: true } : {}),
       ...(asked.earningsShift > 0 ? { earningsShift: asked.earningsShift } : {}),
+      // A table built for a schedule times its TE-phase shifts by it (the table's own, not the player's).
+      ...(header.value?.availability ? { tableSchedule: compileTableAvailability(header.value.availability, asked.start) } : {}),
     };
     const requestId = nextRequestId++;
     status.value = 'running';

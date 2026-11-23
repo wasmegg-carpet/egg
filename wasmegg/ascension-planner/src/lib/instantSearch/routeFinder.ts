@@ -19,6 +19,7 @@
 import { getNextSaleEnd, isResearchSaleActive } from 'lib/planners/events';
 import { countTEThresholdsPassed, TE_BREAKPOINTS } from '@/lib/truthEggs';
 import { nextAllowed, type Blocked } from '@/lib/availability/spans';
+import type { CompiledAvailability } from '@/lib/availability/schedule';
 import {
   bestTailTo,
   canonicalDelivered,
@@ -103,6 +104,10 @@ export interface FindOptions {
    *  AutoAutoAP's "works inside my hours" holds a prestige, and the farm lays on meanwhile
    *  (`holdArrival`). Continuing needs no prestige, so it is never held; nor is reaching the last stop. */
   avoid?: Blocked;
+  /** The table's own availability schedule (header `availability`), laid out from `start`: its tails
+   *  hold TE-phase shifts the way its cells were built (precomputedLeg.ts `TailSchedule`). Absent for a
+   *  table built for a player who is always available. */
+  tableSchedule?: CompiledAvailability;
   /** Let prestiges wait whole hours when the eggs the farm lays meanwhile (or a better start hour)
    *  make the route end sooner (`waitForEggs` in `polishFound`). */
   waitForEggs?: boolean;
@@ -214,7 +219,8 @@ export function priceLeg(
   delivered: number[],
   target: number,
   avoid?: Blocked,
-  farm?: Farm | null
+  farm?: Farm | null,
+  tableSchedule?: CompiledAvailability
 ): {
   start: number;
   end: number;
@@ -238,7 +244,8 @@ export function priceLeg(
     const tail = bestTailTo(
       o.builds.map(b => rebase(b, o.te, o.eggs)),
       target,
-      o.lateBy
+      o.lateBy,
+      tableSchedule ? { availability: tableSchedule, start: o.start } : undefined
     );
     if (tail && (!best || o.start + tail.seconds < best.end))
       best = {
@@ -426,13 +433,15 @@ export function legsFrom(
   cache: SweepCache,
   avoid: Blocked | undefined,
   visit: (offer: LegOffer) => void,
-  highest = top
+  highest = top,
+  tableSchedule?: CompiledAvailability
 ): void {
   const reach = Math.min(top, highest);
-  const sweepOf = (b: BuildParams, key: string, lateBy: number, lowest: number): TailSweep => {
+  // Keys hold the leg's start, so a scheduled sweep (which depends on it) caches right too.
+  const sweepOf = (b: BuildParams, key: string, lateBy: number, lowest: number, start: number): TailSweep => {
     let sw = cache.get(key);
     if (!sw) {
-      sw = sweepTails(b, reach, lateBy, lowest);
+      sw = sweepTails(b, reach, lateBy, lowest, tableSchedule ? { availability: tableSchedule, start } : undefined);
       cache.set(key, sw);
     }
     return sw;
@@ -457,10 +466,10 @@ export function legsFrom(
   const exactOn = exactTE(onEggs);
   const exactLate = exactTE(item.delivered);
   const countsKey = `${onTE}|${startAt}|${onEggs.join(',')}|${reach}|`;
-  const sweeps = builds.map((b, j) => sweepOf(b, countsKey + j, 0, onTE + 1));
+  const sweeps = builds.map((b, j) => sweepOf(b, countsKey + j, 0, onTE + 1, startAt));
   const lateBuilds = late ? late.builds.map(b => rebase(b, te, item.delivered)) : [];
   const lateKey = `${te}|${item.time}|${item.delivered.join(',')}|${reach}|late|`;
-  const lateSweeps = lateBuilds.map((b, j) => sweepOf(b, lateKey + j, late!.lateBy, te + 1));
+  const lateSweeps = lateBuilds.map((b, j) => sweepOf(b, lateKey + j, late!.lateBy, te + 1, item.time));
   for (let target = te + 1; target <= reach; target++) {
     // A stop above the cap that is not the target leads nowhere (it is never continued from).
     if (target > stopMax && target < top && !keepHighEnds) continue;
@@ -503,7 +512,8 @@ function expandArrivals(
   keepHighEnds: boolean,
   items: Arrival[],
   cache: SweepCache,
-  avoid?: Blocked
+  avoid?: Blocked,
+  tableSchedule?: CompiledAvailability
 ): { candidates: Candidate[]; terminals: Candidate[] } {
   const lists = new Map<number, Candidate[]>();
   const terminals: Candidate[] = [];
@@ -541,7 +551,7 @@ function expandArrivals(
           ...(settled.heldNext ? { heldNext: true } : {}),
         })
       );
-    });
+    }, top, tableSchedule);
   return { candidates: [...lists.keys()].sort((a, b) => a - b).flatMap(te => lists.get(te)!), terminals };
 }
 
@@ -592,13 +602,14 @@ export function firstLegOptions(table: BuildLookup, o: FindOptions & { cont: Bui
   const freshTE = Math.max(te, hold.te);
   const freshEggs = hold.delivered;
   const fresh = (table(freshTE, pacificHourOfWeek(freshAt)) ?? []).map(b => rebase(b, freshTE, freshEggs));
-  const freshSweeps = fresh.map(b => sweepTails(b, o.final, 0, freshTE + 1));
+  const sched = (start: number) => (o.tableSchedule ? { availability: o.tableSchedule, start } : undefined);
+  const freshSweeps = fresh.map(b => sweepTails(b, o.final, 0, freshTE + 1, sched(freshAt)));
   const late =
     freshAt !== o.start && nextAllowed(o.start, o.avoid) === o.start ? startInSale(table, te, o.start) : null;
   const lateFresh = late ? late.builds.map(b => rebase(b, te, delivered)) : [];
-  const lateSweeps = lateFresh.map(b => sweepTails(b, o.final, late!.lateBy, te + 1));
+  const lateSweeps = lateFresh.map(b => sweepTails(b, o.final, late!.lateBy, te + 1, sched(o.start)));
   const contBuilds = o.contBuilds?.length ? o.contBuilds : [o.cont];
-  const contSweeps = contBuilds.map(b => sweepTails(b, o.final, 0, te + 1));
+  const contSweeps = contBuilds.map(b => sweepTails(b, o.final, 0, te + 1, sched(o.start)));
 
   const out: FirstLeg[] = [];
   for (let target = te + 1; target <= o.final; target++) {
@@ -722,7 +733,7 @@ export function findRoutes(table: BuildLookup, o: FindOptions): FoundRoutes {
           ...(l.farm ? { farm: l.farm } : {}),
         });
     if (!items.length) break;
-    const { candidates, terminals: ends } = expandArrivals(table, top, keepHighEnds, items, cache, o.avoid);
+    const { candidates, terminals: ends } = expandArrivals(table, top, keepHighEnds, items, cache, o.avoid, o.tableSchedule);
     for (const c of candidates)
       relax(k + 1, c.te, {
         time: c.time,
@@ -891,7 +902,7 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
   }
   if (target <= te) return null;
   // Not held: the farm lays on until the prestige on the next whole hour (`priceLeg`).
-  const pr = priceLeg(p.table, te, t, eggs, target, o.avoid, farm);
+  const pr = priceLeg(p.table, te, t, eggs, target, o.avoid, farm, o.tableSchedule);
   if (!pr) return null;
   const leg: RouteLeg = {
     from: pr.from,
