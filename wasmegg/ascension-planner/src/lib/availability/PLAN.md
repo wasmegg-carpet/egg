@@ -248,7 +248,7 @@ still works, but:
 | # | Phase | Ends with |
 |---|---|---|
 | 0 | Settle the §9 questions | This doc updated |
-| 1 | `lib/availability`: types, compile, queries, DST tests (spring forward / fall back, a date override over a weekly hour, horizon extension) | Pure module + specs |
+| 1 | `lib/availability`: types, compile, queries, DST tests (spring forward / fall back, a date override over a weekly hour, horizon extension) | Pure module + specs. **Done** |
 | 2 | Action classification `Record<ActionType, ActionClass>`, `isPlayerAction`, replace `IDLE_ACTION_TYPES`; add the `wait_for_availability` action type end to end | Typecheck green, no behavior change |
 | 3 | Simulator: purchases wait (5.1), budgets in available time (5.2), sale anchoring (5.3), TE-phase shifts (5.5), between ascensions (5.6) | **Golden test: no schedule → byte-identical actions on existing specs** |
 | 4 | AAP UI: editor, store, inputs, results display | Usable in AAP |

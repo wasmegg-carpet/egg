@@ -18,6 +18,7 @@
  */
 import { getNextSaleEnd, isResearchSaleActive } from 'lib/planners/events';
 import { countTEThresholdsPassed, TE_BREAKPOINTS } from '@/lib/truthEggs';
+import { nextAllowed, type Blocked } from '@/lib/availability/spans';
 import {
   bestTailTo,
   canonicalDelivered,
@@ -112,37 +113,7 @@ export interface FindOptions {
   onProgress?: (done: number, of: number) => void;
 }
 
-/** [start, end) unix-second spans, sorted, none touching another. */
-export type Blocked = [number, number][];
-
-/** Spans sorted and joined where they touch or overlap. */
-export function mergeBlocked(spans: Blocked): Blocked {
-  const out: Blocked = [];
-  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) {
-    const last = out[out.length - 1];
-    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
-    else out.push([a, b]);
-  }
-  return out;
-}
-
-/** The first moment at or after `t` outside every blocked span (by halving: blocked hours over a
- *  plan's years are a few thousand spans). Spans never touch, so one step out is enough. */
-export function nextAllowed(t: number, blocked: Blocked | undefined): number {
-  if (!blocked?.length) return t;
-  let lo = 0;
-  let hi = blocked.length - 1;
-  let at = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (blocked[mid][0] <= t) {
-      at = mid;
-      lo = mid + 1;
-    } else hi = mid - 1;
-  }
-  return at >= 0 && t < blocked[at][1] ? blocked[at][1] : t;
-}
-
+export { mergeBlocked, nextAllowed, type Blocked } from '@/lib/availability/spans';
 /** The farm a stop is reached on: the egg it lays (EGG_ORDER index) and its rate, eggs per second. */
 export interface Farm {
   egg: number;
