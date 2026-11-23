@@ -7,6 +7,7 @@
  * Nothing is kept between runs: a closed tab or a cancel loses the build. `keep` extends a table
  * already built (extendTable.ts): its cells go into the file unchanged, beside the new ones.
  */
+import type { TableAvailability } from '@/buildTable/availability';
 import { REFERENCE_WEEK, WEEK_HOURS } from '@/buildTable/cell';
 import { tableGear } from '@/buildTable/header';
 import { maxedContext } from '@/buildTable/maxedAccount';
@@ -26,6 +27,9 @@ export interface TableBuildOptions {
   deliveryIds: string[];
   /** Silo mode: the auto-planner's defer-for-earnings. */
   deferForEarnings?: boolean;
+  /** The player's weekly availability (buildTable/availability.ts): cells are simulated with it and the
+   *  header records it. Absent: always available. */
+  availability?: TableAvailability;
   /** Start TEs to build. The file spans their min..max (and `keep`'s); TEs in between are left empty. */
   tes: number[];
   /** Cells of a table already built, for start TEs not in `tes`, packed in as they are. */
@@ -93,7 +97,7 @@ export function buildChainFinderTable(options: TableBuildOptions): Promise<Table
     const t0 = performance.now();
     const builtAt = new Date().toISOString();
     const deferForEarnings = options.deferForEarnings ?? false;
-    const pool = new ChainFinderWorkerPool(options.workers, options.deliveryIds, deferForEarnings);
+    const pool = new ChainFinderWorkerPool(options.workers, options.deliveryIds, deferForEarnings, options.availability);
     const pending = [...tes];
     const jobs: TeJob[] = [];
     const active = new Set<TeJob>();
@@ -138,7 +142,7 @@ export function buildChainFinderTable(options: TableBuildOptions): Promise<Table
       pool.terminate();
       const toError = (err: unknown) => (err instanceof Error ? err : new Error(String(err)));
       try {
-        const packed = pack(jobs, options.keep ?? [], k3, maxedContext(options.deliveryIds, deferForEarnings), builtAt);
+        const packed = pack(jobs, options.keep ?? [], k3, maxedContext(options.deliveryIds, deferForEarnings), builtAt, options.availability);
         gzipBytes(packed.bytes).then(
           gzipped => resolve({ ...packed, gzipped, elapsedMs: performance.now() - t0 }),
           err => reject(toError(err))
@@ -164,7 +168,8 @@ export function buildChainFinderTable(options: TableBuildOptions): Promise<Table
           keep.filter(c => inRun(c.te)),
           k3!,
           maxedContext(options.deliveryIds, deferForEarnings),
-          builtAt
+          builtAt,
+          options.availability
         );
         gzipBytes(packed.bytes).then(
           gzipped => resolve({ ...packed, gzipped, elapsedMs: performance.now() - t0, partial: true }),
@@ -202,7 +207,7 @@ export function buildChainFinderTable(options: TableBuildOptions): Promise<Table
             number
           >;
           for (const hh of allHours()) {
-            const source = prefixSourceFor(hh, seedSeconds, te);
+            const source = prefixSourceFor(hh, seedSeconds, te, options.availability);
             if (source.kind === 'seed') continue;
             const prefix =
               source.kind === 'reuse'
@@ -241,7 +246,8 @@ function pack(
   keep: Cell[],
   k3: K3Record,
   context: SimulationContext,
-  builtAt: string
+  builtAt: string,
+  availability?: TableAvailability
 ): Omit<TableBuildResult, 'gzipped' | 'elapsedMs'> {
   const built = new Set(jobs.map(j => j.te));
   const cells = [...keep.filter(c => !built.has(c.te)), ...jobs.flatMap(j => [...j.cells.values()])].sort(
@@ -264,6 +270,7 @@ function pack(
       simChange: LATEST_SIM_CHANGE,
       colleggtibles: currentColleggtibles(),
       k3,
+      ...(availability ? { availability } : {}),
     },
     cells
   );

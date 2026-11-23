@@ -2,6 +2,8 @@
  * Table Builder state: the delivery picks and the in-browser table build. Its own store, apart from
  * the manual and auto planners', so a build keeps running when the user switches tabs.
  */
+import { useAvailabilityStore } from '@/stores/availability';
+import { availabilityKey, tableAvailabilityOf, type TableAvailability } from '@/buildTable/availability';
 import { defineStore } from 'pinia';
 import { computed, ref, shallowRef, watch } from 'vue';
 import {
@@ -150,10 +152,15 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
 
   const baseHeader = (b: BaseChoice) => (b.kind === 'file' ? b.table.header : b.header);
 
+  /** The player's weekly availability as a table holds it (buildTable/availability.ts), or undefined:
+   *  off, or a week with nothing restricted (dates never go in a table). */
+  const availabilityStore = useAvailabilityStore();
+  const availability = computed<TableAvailability | undefined>(() => tableAvailabilityOf(availabilityStore.active));
+
   /** Why `base` can't be extended; empty when it can (or there's none). */
   const baseProblems = computed(() => {
     const b = base.value;
-    return b ? extendProblems(baseHeader(b), chainFinderDeliveryIds(deliverySelection.value), siloMode.value) : [];
+    return b ? extendProblems(baseHeader(b), chainFinderDeliveryIds(deliverySelection.value), siloMode.value, availability.value) : [];
   });
 
   /** Whether the lowest and highest start TEs are whole numbers in range, lowest ≤ highest: the inputs
@@ -229,6 +236,8 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     if (status.value === 'running') return;
     const selection = { ...deliverySelection.value };
     const silo = siloMode.value;
+    // Fixed for the whole build, like the delivery set: editing the schedule meanwhile doesn't touch it.
+    const avail = availability.value;
     const deliveryIds = chainFinderDeliveryIds(selection);
     const choice = baseProblems.value.length ? null : base.value;
     if (!rangeValid.value) return;
@@ -249,7 +258,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
         const read = await readTableFile(await fetchTableBytes(tableUrl(choice.entry.name)));
         if (signal.aborted) throw new DOMException('Table build cancelled', 'AbortError');
         // The store may have replaced it since its header was read: check the file as it came.
-        const problems = extendProblems(read.header, deliveryIds, silo);
+        const problems = extendProblems(read.header, deliveryIds, silo, avail);
         if (problems.length) throw new Error(`the stored table can't be extended: ${problems.join(' ')}`);
         keep = { name: choice.entry.name, source: 'store', ...read };
       }
@@ -259,6 +268,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       const built = await buildChainFinderTable({
         deliveryIds,
         deferForEarnings: silo,
+        ...(avail ? { availability: avail } : {}),
         tes,
         keep: keep?.cells,
         workers: workerCount.value,
@@ -266,7 +276,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
         onProgress: p => (progress.value = p),
         signal,
       });
-      const tag = `${deliverySelectionTag(selection)}${silo ? '-silo' : ''}`;
+      const tag = `${deliverySelectionTag(selection)}${silo ? '-silo' : ''}${avail ? `-avail${availabilityKey(avail)}` : ''}`;
       result.value = { ...built, fileName: `table-${tag}-te${built.from}-${built.to}.bin.gz` };
       status.value = built.partial ? 'cancelled' : 'done';
     } catch (err) {
@@ -308,6 +318,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     baseProblems,
     plan,
     preparing,
+    availability,
     downloading,
     downloadError,
     loadFile,

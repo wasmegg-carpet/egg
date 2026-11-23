@@ -21,7 +21,8 @@ import { runC3Variants, type C3Variant } from '@/auto/shifts/c3';
 import { runH1 } from '@/auto/shifts/h1';
 import { distributeTargetTE } from '@/auto/shifts/te-wait';
 import { computeTEEarned, timeToEarnTE } from '@/auto/te-thresholds';
-import { applyShiftAction } from '@/auto/shifts/helpers/actionHelpers';
+import { holdThenShiftIfNeeded } from '@/auto/shifts/helpers/availability';
+import { nextAllowedAt, type CompiledAvailability } from '@/lib/availability/schedule';
 import { runMaxVehiclesPlan } from '@/auto/shifts/helpers/vehicles';
 import { computeRealisticELR } from 'lib/planners/calculations/realisticELR';
 import { calculateArtifactModifiers } from '@/lib/artifacts';
@@ -47,6 +48,8 @@ export const REFERENCE_WEEK = getLocalTimestampInTimezone('2027-01-11', '00:00',
 export const EGG_ORDER: VirtueEgg[] = ['curiosity', 'kindness', 'integrity', 'resilience', 'humility'];
 /** The waits after the build, in `allShifts` order (K3, C4, I2, R2, H2). */
 const WAIT_ORDER: VirtueEgg[] = ['kindness', 'curiosity', 'integrity', 'resilience', 'humility'];
+/** When H1 does the build wait (`BuildParams.humilityFirst`): K3 becomes a plain TE wait, H2 drops out. */
+const HUMILITY_FIRST_ORDER: VirtueEgg[] = ['humility', 'kindness', 'curiosity', 'integrity', 'resilience'];
 
 /** One C3 variant's build, as the tail needs it. Times are seconds from the ascension's start. */
 export interface BuildParams {
@@ -62,6 +65,12 @@ export interface BuildParams {
   peakELR: number;
   /** Eggs delivered on each egg when K3's wait begins, in `EGG_ORDER`. */
   delivered: number[];
+  /**
+   * H1 does the build wait on Humility (C3 left nothing for K3 to buy; see `runAscension`), so the
+   * waits run Humility, Kindness, Curiosity, Integrity, Resilience. Only recorded on tables built for
+   * an availability schedule: without one the order doesn't change the tail (`tailTo`).
+   */
+  humilityFirst?: boolean;
 }
 
 /** The C1..R1 run every C3 variant of a cell starts from. */
@@ -121,7 +130,7 @@ export function k3StateOf(
   prefix: Prefix,
   v: C3Variant,
   context: SimulationContext
-): { k3: EngineState; waitStart: number } {
+): { k3: EngineState; waitStart: number; humilityFirst: boolean } {
   let state = JSON.parse(JSON.stringify(v.result.endState)) as EngineState;
   let elapsed = prefix.elapsedSeconds + v.result.elapsedSeconds;
   state.lastStepTime = elapsed;
@@ -129,13 +138,18 @@ export function k3StateOf(
   state = h1.endState;
   elapsed += h1.elapsedSeconds;
   state.lastStepTime = elapsed;
-  const shifted = applyShiftAction(state, context, 'kindness');
+  // `runAscension`'s test for H1 taking over K3's wait: H1 shifted, and there are no vehicles to buy.
+  const humilityFirst =
+    h1.actions.some(a => a.type === 'shift') &&
+    !runMaxVehiclesPlan(state, context, Infinity).actions.some(a => a.type === 'buy_vehicle' || a.type === 'buy_train_car');
+  // As runK3 does it: held for the player's schedule first (a no-op without one).
+  const shifted = holdThenShiftIfNeeded(state, context, 'kindness');
   const vehicles = runMaxVehiclesPlan(shifted.state, context, Infinity);
-  return { k3: vehicles.endState, waitStart: elapsed + vehicles.elapsedSeconds };
+  return { k3: vehicles.endState, waitStart: elapsed + shifted.elapsedSeconds + vehicles.elapsedSeconds, humilityFirst };
 }
 
 export function paramsOf(prefix: Prefix, v: C3Variant, context: SimulationContext): BuildParams {
-  const { k3, waitStart } = k3StateOf(prefix, v, context);
+  const { k3, waitStart, humilityFirst } = k3StateOf(prefix, v, context);
   const peakELR = computeRealisticELR(
     k3.researchLevels,
     calculateArtifactModifiers(k3.artifactLoadout),
@@ -149,6 +163,7 @@ export function paramsOf(prefix: Prefix, v: C3Variant, context: SimulationContex
     saleEnd: v.buildPhaseEnd - context.ascensionStartTime,
     peakELR,
     delivered: EGG_ORDER.map(e => k3.eggsDelivered[e] || 0),
+    ...(context.availability && humilityFirst ? { humilityFirst: true } : {}),
   };
 }
 
@@ -168,16 +183,38 @@ export interface Tail {
  * The time from the ascension's start to `target` total TE with this build (`runAscension`'s K3..H2
  * for a whole-TE goal), or null when the eggs cannot carry that much TE.
  */
-export function tailTo(p: BuildParams, target: number): Tail | null {
+export function tailTo(
+  p: BuildParams,
+  target: number,
+  /** With a schedule (a table built for one): the ascension's start (unix seconds) and the schedule.
+   *  Each TE-phase shift then waits for a 'shift' moment, the farm laying on the egg it is on, exactly
+   *  as `runAscension`'s `runTEEarningShift` holds. */
+  schedule?: { start: number; availability: CompiledAvailability }
+): Tail | null {
   const delivered = Object.fromEntries(EGG_ORDER.map((e, i) => [e, p.delivered[i]])) as Record<VirtueEgg, number>;
   const locked: VirtueEgg[] = [];
   let t = p.waitStart;
-  for (const egg of WAIT_ORDER) {
-    const targets = distributeTargetTE(delivered, target, locked);
-    const have = countTEThresholdsPassed(delivered[egg] || 0);
-    const need = Math.max(0, targets[egg] - have);
+  const order = p.humilityFirst ? HUMILITY_FIRST_ORDER : WAIT_ORDER;
+  // The build wait's egg (K3's Kindness, or H1's Humility) is the one the farm is on.
+  const first = order[0];
+  let current: VirtueEgg = first;
+  for (const egg of order) {
+    let targets = distributeTargetTE(delivered, target, locked);
+    let have = countTEThresholdsPassed(delivered[egg] || 0);
+    let need = Math.max(0, targets[egg] - have);
+    if (schedule && egg !== current && need > 0) {
+      const at = schedule.start + t;
+      const held = nextAllowedAt(schedule.availability, at, 'shift') - at;
+      if (held > 0) {
+        delivered[current] = computeTEEarned(delivered[current] || 0, p.peakELR, held).finalEggsDelivered;
+        t += held;
+        targets = distributeTargetTE(delivered, target, locked);
+        have = countTEThresholdsPassed(delivered[egg] || 0);
+        need = Math.max(0, targets[egg] - have);
+      }
+    }
     // K3 waits for the sale to end whatever the goal; the others only for their share.
-    let wait = egg === 'kindness' ? Math.max(0, p.saleEnd - t) : 0;
+    let wait = egg === first ? Math.max(0, p.saleEnd - t) : 0;
     if (need > 0) {
       const teWait = timeToEarnTE(delivered[egg] || 0, p.peakELR, need);
       if (!Number.isFinite(teWait)) return null;
@@ -187,6 +224,7 @@ export function tailTo(p: BuildParams, target: number): Tail | null {
       delivered[egg] = computeTEEarned(delivered[egg] || 0, p.peakELR, wait).finalEggsDelivered;
       t += wait;
     }
+    if (need > 0 || egg === first) current = egg;
     locked.push(egg);
   }
   const endTE = EGG_ORDER.reduce((n, e) => n + countTEThresholdsPassed(delivered[e] || 0), 0);

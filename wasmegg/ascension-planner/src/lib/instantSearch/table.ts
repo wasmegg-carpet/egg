@@ -50,6 +50,9 @@ export interface TableHeader {
      *  their delivery scale. */
     peak?: number;
   };
+  /** Built for a player's weekly availability (buildTable/availability.ts): its 168 Pacific-hour levels
+   *  and the zone they were painted in. Absent: built for a player who is always available. */
+  availability?: import('@/buildTable/availability').TableAvailability;
   /** An account's own table: the gear it was built on (tableGear.ts). The page uses it only for a
    *  save whose stamp matches. Absent on the maxed reference table. */
   gear?: TableGear;
@@ -133,7 +136,8 @@ export function readTable(buffer: ArrayBuffer): Table {
         if (!flags) continue;
         builds.push({
           sales: flags % 8,
-          tier13: flags >= 8,
+          tier13: (flags & 8) !== 0,
+          ...((flags & 16) !== 0 ? { humilityFirst: true } : {}),
           waitStart: body[at + 1],
           saleEnd: body[at + 2],
           peakELR: body[at + 3],

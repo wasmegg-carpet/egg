@@ -28,6 +28,8 @@ import { currentColleggtibles } from '@/lib/instantSearch/colleggtibleChanges';
 import { LATEST_SIM_CHANGE } from '@/lib/instantSearch/simChanges';
 import { socketEarningsStones } from '@/auto/loadout';
 import { allHours, prefixSourceFor, SEED_HOURS, type EventClass, type PrefixSource } from '@/buildTable/prefixReuse';
+import { PACIFIC, tableAvailabilityOf, withTableAvailability, type TableAvailability } from '@/buildTable/availability';
+import { normalizeSchedule } from '@/lib/availability/schedule';
 import { simVersion } from './simVersion';
 
 /** Default range: AutoAutoAP's newest rebuilds stop at 339 and simulate the one ascension above live. */
@@ -41,12 +43,29 @@ function arg(name: string, dflt?: string): string | undefined {
 const has = (name: string) => process.argv.includes('--' + name);
 const teFile = (dir: string, te: number, ext: string) => `${dir}/te-${String(te).padStart(3, '0')}.${ext}`;
 
+/**
+ * --schedule FILE: a player's availability schedule (lib/availability/schedule.ts JSON: timezone,
+ * weekly[168], dates). Its weekly hours become the table's Pacific week (buildTable/availability.ts);
+ * dates are dropped. Read the same way by the parent and every worker (they get the same argv).
+ */
+const TABLE_AVAILABILITY: TableAvailability | undefined = (() => {
+  const file = arg('schedule');
+  if (!file) return undefined;
+  const t = tableAvailabilityOf(normalizeSchedule(JSON.parse(readFileSync(file, 'utf8')), PACIFIC));
+  if (!t) throw new Error(`${file} restricts no weekly hour: build without --schedule`);
+  return t;
+})();
+
+/** The context every cell is simulated with. */
+const tableContext = () => withTableAvailability(maxedContext(), TABLE_AVAILABILITY);
+
 // --- Worker side ----------------------------------------------------------------------------------
 
 function workerMain(): void {
+  const context = tableContext();
   process.on('message', (task: Task | { quit: true }) => {
     if ('quit' in task) return process.exit(0);
-    process.send!(runTask(task, maxedContext()));
+    process.send!(runTask(task, context));
   });
   process.send!({ ready: true });
 }
@@ -54,7 +73,7 @@ function workerMain(): void {
 // --- Generate ---------------------------------------------------------------------------------------
 
 function writeMeta(out: string, from: number, to: number): void {
-  const context = maxedContext();
+  const context = tableContext();
   const before = existsSync(`${out}/meta.json`) ? JSON.parse(readFileSync(`${out}/meta.json`, 'utf8')) : null;
   const version = simVersion();
   if (before && before.simVersion !== version && !has('allow-sim-change'))
@@ -62,6 +81,8 @@ function writeMeta(out: string, from: number, to: number): void {
   // Dirs from before this field existed were all built with the doubler off.
   if (before && (before.doubleEarnings ?? false) !== context.assumeDoubleEarnings)
     throw new Error(`${out} was built with doubleEarnings ${before.doubleEarnings ?? false}. Use a new --out.`);
+  if (before && (before.availability?.weekly ?? '') !== (TABLE_AVAILABILITY?.weekly ?? ''))
+    throw new Error(`${out} was built for a different availability schedule (--schedule). Use a new --out.`);
   if (!existsSync(`${out}/k3.json`)) writeFileSync(`${out}/k3.json`, JSON.stringify(k3Record(context), null, 1));
   writeFileSync(
     `${out}/meta.json`,
@@ -85,6 +106,7 @@ function writeMeta(out: string, from: number, to: number): void {
         simChange: before ? before.simChange : LATEST_SIM_CHANGE,
         colleggtibles: before ? before.colleggtibles : currentColleggtibles(),
         builder: 'wasmegg/ascension-planner scripts/buildTable.ts',
+        availability: TABLE_AVAILABILITY ?? null,
       },
       null,
       1
@@ -201,7 +223,7 @@ async function generate(): Promise<void> {
         if (classes.every(c => job.seeds[c])) {
           const seedSeconds = Object.fromEntries(classes.map(c => [c, job.seeds[c]!.prefixSeconds])) as Record<EventClass, number>;
           for (const hh of allHours()) {
-            const source = prefixSourceFor(hh, seedSeconds, te);
+            const source = prefixSourceFor(hh, seedSeconds, te, TABLE_AVAILABILITY);
             if (source.kind === 'seed') continue;
             const seedPrefix = source.kind === 'reuse' ? job.seeds[classes.find(c => SEED_HOURS[c] === source.seedHour)!]!.prefix : undefined;
             enqueue({ te, h: hh, prefix: seedPrefix, verify }, rr => record(job, hh, source, rr));
@@ -296,6 +318,7 @@ function pack(): void {
       simChange: meta.simChange,
       colleggtibles: meta.colleggtibles,
       k3: JSON.parse(readFileSync(`${dir}/k3.json`, 'utf8')),
+      ...(meta.availability ? { availability: meta.availability } : {}),
     },
     cells
   );
@@ -311,6 +334,6 @@ if (has('worker')) workerMain();
 else if (has('generate')) generate().catch(e => (console.error(e), process.exit(1)));
 else if (has('pack')) pack();
 else {
-  console.log('usage: --generate --out DIR [--from TE] [--to TE] [--tes A,B] [--jobs N] [--verify] [--no-reuse] | --pack --table DIR [--out FILE]');
+  console.log('usage: --generate --out DIR [--from TE] [--to TE] [--tes A,B] [--jobs N] [--verify] [--no-reuse] [--schedule FILE] | --pack --table DIR [--out FILE]');
   process.exit(1);
 }

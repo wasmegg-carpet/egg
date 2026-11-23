@@ -9,6 +9,7 @@
  * `resize` changes the worker count mid-build. A worker dropped while busy finishes its task first,
  * so no work is lost or redone.
  */
+import type { TableAvailability } from '@/buildTable/availability';
 import type { K3Record, Task, TaskResult } from '@/buildTable/task';
 import type { ChainFinderWorkerRequest, ChainFinderWorkerResponse } from '@/workers/chainFinderTable.protocol';
 
@@ -37,7 +38,8 @@ export class ChainFinderWorkerPool {
   constructor(
     size: number,
     private readonly deliveryIds: string[],
-    private readonly deferForEarnings: boolean
+    private readonly deferForEarnings: boolean,
+    private readonly availability?: TableAvailability
   ) {
     this.slots = Array.from({ length: Math.max(1, size) }, () => this.spawn());
   }
@@ -126,11 +128,12 @@ export class ChainFinderWorkerPool {
   private submit(request: Request, handler: Handler): void {
     if (this.terminated) return;
     const requestId = ++this.nextRequestId;
-    const { deliveryIds, deferForEarnings } = this;
+    const { deliveryIds, deferForEarnings, availability } = this;
+    const extra = availability ? { availability } : {};
     const message: ChainFinderWorkerRequest =
       request.kind === 'cell'
-        ? { kind: 'cell', requestId, deliveryIds, deferForEarnings, task: { ...request.task, id: requestId } }
-        : { kind: 'k3', requestId, deliveryIds, deferForEarnings };
+        ? { kind: 'cell', requestId, deliveryIds, deferForEarnings, ...extra, task: { ...request.task, id: requestId } }
+        : { kind: 'k3', requestId, deliveryIds, deferForEarnings, ...extra };
     this.queue.push({ message, handler });
     const idle = this.slots.find(s => !s.busy && !s.retiring);
     if (idle) this.feed(idle);

@@ -5,6 +5,7 @@
  * both halves were simulated by the same simulator with the same gear: anything else is refused, and
  * the table has to be built again from scratch.
  */
+import type { TableAvailability } from '@/buildTable/availability';
 import { REFERENCE_WEEK } from '@/buildTable/cell';
 import { labels, tableGear } from '@/buildTable/header';
 import { maxedContext } from '@/buildTable/maxedAccount';
@@ -34,7 +35,13 @@ export async function readTableFile(bytes: ArrayBuffer): Promise<{ header: Table
  * Why a table can't be extended into one built now for `deliveryIds` (and silo mode or not), one
  * sentence each; empty when it can.
  */
-export function extendProblems(header: TableHeader, deliveryIds: string[], silo: boolean): string[] {
+export function extendProblems(
+  header: TableHeader,
+  deliveryIds: string[],
+  silo: boolean,
+  /** The schedule the new cells would be built for (absent: always available). */
+  availability?: TableAvailability
+): string[] {
   const context = maxedContext(deliveryIds, silo);
   const gear = tableGear(context);
   const problems: string[] = [];
@@ -50,6 +57,14 @@ export function extendProblems(header: TableHeader, deliveryIds: string[], silo:
     problems.push(silo ? 'It was built with silo mode off.' : 'It was built in silo mode.');
   if (header.doubleEarnings !== context.assumeDoubleEarnings) problems.push('It was built with 2x earnings off.');
   if (header.referenceWeek !== REFERENCE_WEEK) problems.push('It was simulated from a different reference week.');
+  if ((header.availability?.weekly ?? '') !== (availability?.weekly ?? ''))
+    problems.push(
+      header.availability
+        ? availability
+          ? 'It was built for a different weekly availability schedule.'
+          : 'It was built for an availability schedule, and this build has none.'
+        : 'It was built without an availability schedule.'
+    );
   if (header.cteBonus !== cteBonusOf(context) || !sameList(header.earnings, gear.earnings))
     problems.push("Its earnings artifacts aren't the maxed set.");
   if (JSON.stringify(sorted(header.stones)) !== JSON.stringify(sorted(gear.stones)))
