@@ -28,6 +28,7 @@
 
           <div class="space-y-8">
             <SchedulingInputs />
+            <AvailabilityInputs />
             <ProPermitToggle :model-value="initialStateStore.proPermit" @update:model-value="setProPermit" />
             <VirtueProgressSection />
 
@@ -267,6 +268,7 @@ import { loadAutoPlannerSchedule, saveAutoPlannerSchedule, saveAutoPlannerTEInpu
 import { isTestingEnvironment } from '@/lib/isTestingEnvironment';
 import { iconURL } from 'lib';
 import SchedulingInputs from './SchedulingInputs.vue';
+import AvailabilityInputs from './AvailabilityInputs.vue';
 import ProPermitToggle from 'ui/components/planners/ProPermitToggle.vue';
 import VirtueProgressSection from './VirtueProgressSection.vue';
 import ChainSummaryBar from './ChainSummaryBar.vue';

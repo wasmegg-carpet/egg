@@ -74,7 +74,7 @@ export function isPlayerAction(type: ActionType): boolean {
   return cls === 'prestige' || cls === 'build' || cls === 'shift';
 }
 
-type Hold = { need: string; from: number; to: number };
+type Hold = { need: 'all' | 'shift'; held: 'build' | 'shift' | 'prestige'; from: number; to: number; date?: string };
 
 const holdOf = (action: { type: ActionType; payload: unknown }): Hold | undefined =>
   action.type.startsWith('wait_for_') ? (action.payload as { availability?: Hold })?.availability : undefined;
@@ -84,18 +84,28 @@ export function isAvailabilityHold(action: { type: ActionType; payload: unknown 
   return !!holdOf(action);
 }
 
-/**
- * "Plan adjusted N times for availability": the holds in an action list. A hold that crosses a sale or
- * boost boundary is several waits marked with the same hold; it counts once.
- */
-export function countAvailabilityHolds(actions: readonly { type: ActionType; payload: unknown }[]): number {
-  let n = 0;
+/** One hold for the schedule, however many waits it took (a sale or boost boundary splits one). */
+export interface HoldSummary extends Hold {
+  seconds: number;
+}
+
+/** The holds in an action list, in order. */
+export function availabilityHolds(
+  actions: readonly { type: ActionType; payload: unknown; totalTimeSeconds?: number }[]
+): HoldSummary[] {
+  const out: HoldSummary[] = [];
   let last: Hold | undefined;
   for (const a of actions) {
     const h = holdOf(a);
     if (!h) continue;
-    if (!last || last.from !== h.from || last.to !== h.to || last.need !== h.need) n++;
+    if (!last || last.from !== h.from || last.to !== h.to || last.need !== h.need) out.push({ ...h, seconds: 0 });
+    out[out.length - 1].seconds += a.totalTimeSeconds || 0;
     last = h;
   }
-  return n;
+  return out;
+}
+
+/** "Plan adjusted N times for availability": the holds in an action list. */
+export function countAvailabilityHolds(actions: readonly { type: ActionType; payload: unknown }[]): number {
+  return availabilityHolds(actions).length;
 }

@@ -25,6 +25,8 @@ import type { AscensionSummary } from '@/auto/types';
 import type { ChainedAscension, VariantKey, VariantResult } from '@/stores/autoPlanner';
 import { pickVariant } from '@/stores/autoPlanner';
 import { hashLoadoutInputs, socketEarningsStones, type AutoLoadoutInputs } from '@/auto/loadout';
+import { useAvailabilityStore } from '@/stores/availability';
+import { holdNextPrestige, prestigeStartAt } from '@/auto/shifts/helpers/availability';
 
 
 // Below this starting TE, an ascension's build phase can't realistically reach a Tier 13 unlock —
@@ -115,6 +117,7 @@ export function useAscensionGenerator() {
   const truthEggsStore = useTruthEggsStore();
   const initialStateStore = useInitialStateStore();
   const actionsStore = useActionsStore();
+  const availabilityStore = useAvailabilityStore();
 
   const { ascensionChain, targetTE, timezone, startDate, startTime } = storeToRefs(autoPlannerStore);
 
@@ -282,10 +285,15 @@ export function useAscensionGenerator() {
       // RecalculationOverlay — the auto planner uses its own progress indicator.
       actionsStore.setInitialSnapshot(initialSnapshot, { silent: true });
 
+      // The player's schedule (lib/availability), compiled once for the whole chain; undefined when off.
+      const availability = availabilityStore.compiledFrom(absStartTime);
+      const withAvailability = { availability };
+
       const initialParamsToSave = {
         startDate: startDate.value,
         startTime: startTime.value,
         teEarned: { ...truthEggsStore.teEarned },
+        availability: availabilityStore.activeKey,
       };
 
       const lastA1 = ascensionChain.value[0];
@@ -294,7 +302,8 @@ export function useAscensionGenerator() {
         !lastA1.initialParams ||
         startDate.value !== lastA1.initialParams.startDate ||
         startTime.value !== lastA1.initialParams.startTime ||
-        JSON.stringify(truthEggsStore.teEarned) !== JSON.stringify(lastA1.initialParams.teEarned);
+        JSON.stringify(truthEggsStore.teEarned) !== JSON.stringify(lastA1.initialParams.teEarned) ||
+        (lastA1.initialParams.availability ?? '') !== availabilityStore.activeKey;
 
       const firstDiffIdx = initialParamsDirty
         ? 0
@@ -318,10 +327,15 @@ export function useAscensionGenerator() {
         const lastValidSummary = pickVariantSummary(
           lastValid, autoPlannerStore.planVariantOverrides, autoPlannerStore.endTimeOverrides
         );
+        const lastValidActions = pickVariant(
+          lastValid.variants, autoPlannerStore.planVariantOverrides[lastValid.index], !!autoPlannerStore.endTimeOverrides[lastValid.index]
+        ).actions;
 
         const baseBackupState = createBaseEngineState(null);
-        currentBaseState = deriveNextStartState(lastValidSummary, baseBackupState);
-        currentStartTime = lastValidSummary.endTime;
+        // The next prestige waits for the player's schedule, the farm laying on meanwhile.
+        const next = holdNextPrestige(lastValidSummary, lastValidActions, withAvailability);
+        currentBaseState = deriveNextStartState(next.chainFrom, baseBackupState);
+        currentStartTime = next.startTime;
         currentSummary = lastValidSummary;
 
         if (firstDiffIdx < loops && effectiveTargets[firstDiffIdx] <= currentSummary!.endTE) {
@@ -348,8 +362,12 @@ export function useAscensionGenerator() {
         const t_asc = performance.now();
 
         const stepLoadoutInputs = resolveLoadoutInputs(i);
+        // A prestige starts a build, so the first one waits for an available moment too (later ones
+        // were already held by `holdNextPrestige`). Continue doesn't prestige, so it keeps `currentStartTime`.
+        const prestigeStart = i === 0 ? prestigeStartAt(withAvailability, currentStartTime) : currentStartTime;
         const currentContext = getSimulationContext();
-        currentContext.ascensionStartTime = currentStartTime;
+        currentContext.availability = availability;
+        currentContext.ascensionStartTime = prestigeStart;
         currentContext.planStartOffset = 0;
         if (stepLoadoutInputs) currentContext.loadoutInputs = stepLoadoutInputs;
 
@@ -409,7 +427,7 @@ export function useAscensionGenerator() {
           await new Promise(resolve => setTimeout(resolve, 15));
 
           variants[key] = runAscensionFromC3Variant(
-            currentBaseState, preC3, variant, currentContext, currentStartTime,
+            currentBaseState, preC3, variant, currentContext, prestigeStart,
             `asc_${i}`, stepTargetTE, stepEndTime
           );
         }
@@ -446,6 +464,7 @@ export function useAscensionGenerator() {
             continueState.lastStepTime = 0;
 
             const continueContext = getSimulationContext();
+            continueContext.availability = availability;
             continueContext.ascensionStartTime = currentStartTime;
             continueContext.planStartOffset = 0;
             if (stepLoadoutInputs) continueContext.loadoutInputs = stepLoadoutInputs;
@@ -502,8 +521,9 @@ export function useAscensionGenerator() {
 
         if (i < loops - 1) {
           const baseBackupState = createBaseEngineState(null);
-          currentBaseState = deriveNextStartState(currentSummary, baseBackupState);
-          currentStartTime = currentSummary.endTime;
+          const next = holdNextPrestige(currentSummary, best.actions, withAvailability);
+          currentBaseState = deriveNextStartState(next.chainFrom, baseBackupState);
+          currentStartTime = next.startTime;
 
           if (effectiveTargets[i + 1] <= currentSummary.endTE) {
             throw new Error(
@@ -544,6 +564,7 @@ export function useAscensionGenerator() {
     endTimeOverrides: { ...autoPlannerStore.endTimeOverrides },
     loadoutInputs: autoPlannerStore.loadoutInputs ? JSON.parse(JSON.stringify(autoPlannerStore.loadoutInputs)) : null,
     loadoutOverrides: JSON.parse(JSON.stringify(autoPlannerStore.loadoutOverrides)),
+    availability: availabilityStore.active ? JSON.parse(JSON.stringify(availabilityStore.active)) : null,
     initialState: {
       epicResearchLevels: { ...initialStateStore.epicResearchLevels },
       colleggtibleTiers: { ...initialStateStore.colleggtibleTiers },

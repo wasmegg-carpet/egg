@@ -88,6 +88,13 @@
                 <template v-else>{{ comp.daysFaster.toFixed(1) }} days faster than {{ comp.otherPlanLabel }}</template>
               </div>
             </div>
+            <div
+              v-if="availabilityAdjustments > 0"
+              class="mt-1 px-1.5 py-0.5 rounded text-[8px] sm:text-[9px] font-black uppercase tracking-wider w-fit bg-amber-50 text-amber-800 border border-amber-200"
+              title="Times this ascension waited for your availability schedule (details on each shift)"
+            >
+              Plan adjusted {{ availabilityAdjustments }}× for availability
+            </div>
           </div>
         </div>
 
@@ -463,6 +470,7 @@ import ShiftSummary from './ShiftSummary.vue';
 import AutoLoadoutEditor from './AutoLoadoutEditor.vue';
 import { useInitialStateStore } from '@/stores/initialState';
 import { continueLabel } from '@/auto/buildStep';
+import { countAvailabilityHolds } from '@/lib/availability/actions';
 import { artifactSlotCount } from '@/lib/artifacts/calculator';
 import {
   cloneLoadoutInputs,
@@ -509,6 +517,9 @@ const props = defineProps<{
   /** The inventory's `auto` delivery inputs, so a fixed delivery set can switch back to them. */
   inventoryDelivery?: DeliveryInputs | null;
 }>();
+
+/** Holds for the player's schedule in this ascension (lib/availability). */
+const availabilityAdjustments = computed(() => countAvailabilityHolds(props.actions));
 
 const emit = defineEmits<{
   (e: 'setPlanVariant', variant: VariantKey): void;

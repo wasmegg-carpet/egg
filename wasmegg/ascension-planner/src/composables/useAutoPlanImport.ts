@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { useAvailabilityStore } from '@/stores/availability';
 import { formatUnixToDateInput, formatUnixToTimeInput } from '@/lib/format';
 import { initPlanFuture } from '@/lib/modes';
 import { useAutoPlannerStore, pickVariant, type ChainedAscension, type VariantKey } from '@/stores/autoPlanner';
@@ -112,6 +113,9 @@ export function useAutoPlanImport() {
           loadoutInputs: plan.loadoutInputs ?? null,
           loadoutOverrides: plan.loadoutOverrides ?? {},
         });
+
+        // A plan made with an availability schedule brings it along, so regenerating reproduces it.
+        if (plan.availability) useAvailabilityStore().setSchedule(plan.availability, true);
 
         // Hydrate stores so the form shows the correct numbers from the plan
         initialStateStore.hydrate(plan.initialState);
