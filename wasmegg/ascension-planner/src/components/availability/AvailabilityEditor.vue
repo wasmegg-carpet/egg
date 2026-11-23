@@ -86,7 +86,15 @@
           v-model="newDate"
           type="date"
           class="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500/50"
-          aria-label="Date"
+          aria-label="From date"
+        />
+        <span class="text-[11px] font-bold text-slate-400">to</span>
+        <input
+          v-model="newDateTo"
+          type="date"
+          :min="newDate || undefined"
+          class="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500/50"
+          aria-label="To date (optional, for a range)"
         />
         <select
           v-model="newDateLevel"
@@ -96,22 +104,27 @@
           <option value="shift">Shifts only</option>
           <option value="none">Unavailable</option>
         </select>
-        <button type="button" class="preset-btn" :disabled="!newDate" @click="addDate">Add date</button>
+        <button type="button" class="preset-btn" :disabled="!toAdd.length" @click="addDates">
+          {{ toAdd.length > 1 ? `Add ${toAdd.length} days` : 'Add date' }}
+        </button>
       </div>
-      <ul v-if="dates.length" class="flex flex-wrap gap-1.5">
+      <p v-if="newDate && newDateTo && !toAdd.length" class="text-[11px] font-bold text-rose-600">A range can be at most {{ MAX_RANGE_DAYS }} days.</p>
+      <ul v-if="runs.length" class="flex flex-wrap gap-1.5">
         <li
-          v-for="d in dates"
-          :key="d.date"
+          v-for="r in runs"
+          :key="r.from"
           class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white pl-2.5 pr-1 py-1 text-[11px] font-bold text-slate-600"
         >
-          <span class="h-2.5 w-2.5 rounded-sm" :class="cellOf(d.level)" />
-          {{ dateLabel(d.date) }} · {{ labelOf(d.level) }}
-          <button type="button" class="rounded px-1 text-slate-400 hover:text-slate-700" :aria-label="`Remove ${d.date}`" @click="removeDate(d.date)">
+          <span class="h-2.5 w-2.5 rounded-sm" :class="cellOf(r.level)" />
+          {{ runLabel(r) }} · {{ labelOf(r.level) }}
+          <button type="button" class="rounded px-1 text-slate-400 hover:text-slate-700" :aria-label="`Remove ${runLabel(r)}`" @click="removeRun(r)">
             ×
           </button>
         </li>
       </ul>
-      <p class="text-[11px] text-slate-500">A date's level applies to the whole day, on top of its weekly hours (the stricter wins).</p>
+      <p class="text-[11px] text-slate-500">
+        Pick one date, or a from and to date for a vacation. A date's level applies to the whole day, on top of its weekly hours (the stricter wins).
+      </p>
     </div>
   </div>
 </template>
@@ -124,6 +137,7 @@
 import { computed, onUnmounted, ref } from 'vue';
 import { WEEK_HOURS } from '@/lib/availability/localTime';
 import type { AvailabilitySchedule, DateLevel, Level } from '@/lib/availability/schedule';
+import { dateRuns, datesBetween, MAX_RANGE_DAYS, type DateRun } from '@/lib/availability/dates';
 
 const model = defineModel<AvailabilitySchedule>({ required: true });
 withDefaults(defineProps<{ showTimezone?: boolean }>(), { showTimezone: true });
@@ -143,9 +157,15 @@ const DAY_LABELS = Array.from({ length: 7 }, (_, i) =>
   new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })
 );
 const hourLabel = (h: number) => new Date(Date.UTC(2024, 0, 1, h)).toLocaleTimeString(undefined, { hour: 'numeric', timeZone: 'UTC' });
-const dateLabel = (d: string) => {
+const dateLabel = (d: string, withYear = true) => {
   const [y, m, day] = d.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  return new Date(Date.UTC(y, m - 1, day)).toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...(withYear ? { year: 'numeric' } : {}),
+    timeZone: 'UTC',
+  });
 };
 const zoneLabel = computed(() => model.value.timezone.split('/').pop()!.replace(/_/g, ' '));
 
@@ -198,21 +218,29 @@ onUnmounted(() => {
 });
 
 const newDate = ref('');
+const newDateTo = ref('');
 const newDateLevel = ref<DateLevel>('none');
-const dates = computed(() =>
-  Object.entries(model.value.dates)
-    .map(([date, level]) => ({ date, level }))
-    .sort((a, b) => a.date.localeCompare(b.date))
-);
-function addDate() {
-  if (!newDate.value) return;
-  model.value = { ...model.value, dates: { ...model.value.dates, [newDate.value]: newDateLevel.value } };
-  newDate.value = '';
-}
-function removeDate(date: string) {
+/** The dates the Add button would add: the from date alone, or the whole range through the to date. */
+const toAdd = computed(() => (newDate.value ? datesBetween(newDate.value, newDateTo.value || newDate.value) : []));
+const runs = computed(() => dateRuns(model.value.dates));
+function addDates() {
+  if (!toAdd.value.length) return;
   const next = { ...model.value.dates };
-  delete next[date];
+  for (const d of toAdd.value) next[d] = newDateLevel.value;
   model.value = { ...model.value, dates: next };
+  newDate.value = '';
+  newDateTo.value = '';
+}
+function removeRun(r: DateRun) {
+  const next = { ...model.value.dates };
+  for (const d of r.dates) delete next[d];
+  model.value = { ...model.value, dates: next };
+}
+/** "Thu, Dec 25, 2026", or "Mon, Dec 21 – Sun, Dec 27, 2026" for a range (year once when shared). */
+function runLabel(r: DateRun): string {
+  if (r.from === r.to) return dateLabel(r.from);
+  const sameYear = r.from.slice(0, 4) === r.to.slice(0, 4);
+  return `${sameYear ? dateLabel(r.from, false) : dateLabel(r.from)} – ${dateLabel(r.to)}`;
 }
 
 const zones = computed(() => {
