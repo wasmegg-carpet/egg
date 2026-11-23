@@ -24,7 +24,7 @@
         <span class="block text-[9px] font-black text-slate-500 uppercase tracking-widest px-1">Time zone</span>
         <select
           :value="model.timezone"
-          class="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500/50 max-w-[16rem]"
+          class="bg-white border border-slate-200 rounded-xl pl-3 pr-8 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500/50 max-w-[16rem]"
           @change="setTimezone(($event.target as HTMLSelectElement).value)"
         >
           <option v-for="tz in zones" :key="tz.value" :value="tz.value">{{ tz.label }}</option>
@@ -90,7 +90,7 @@
         />
         <select
           v-model="newDateLevel"
-          class="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500/50"
+          class="bg-white border border-slate-200 rounded-xl pl-3 pr-8 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500/50"
           aria-label="Level for the date"
         >
           <option value="shift">Shifts only</option>

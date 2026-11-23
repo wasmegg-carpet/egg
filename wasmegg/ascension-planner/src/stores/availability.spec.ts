@@ -37,4 +37,13 @@ describe('availability store', () => {
     expect(s.schedule.dates).toEqual({ '2026-12-25': 'shift' });
     expect(s.enabled).toBe(true);
   });
+
+  it('turns itself on when the schedule is edited', async () => {
+    const s = useAvailabilityStore();
+    const weekly = [...s.schedule.weekly];
+    weekly[5] = 'shift';
+    s.schedule = { ...s.schedule, weekly };
+    await Promise.resolve();
+    expect(s.enabled).toBe(true);
+  });
 });

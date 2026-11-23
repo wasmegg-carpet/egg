@@ -54,6 +54,16 @@ export const useAvailabilityStore = defineStore('availability', () => {
     { deep: true }
   );
 
+  // Editing the schedule turns it on: painting a week and seeing no plan change would be a trap. Turning
+  // it off afterwards sticks until the next edit.
+  watch(
+    schedule,
+    (next, prev) => {
+      if (next !== prev && !isUnrestricted(next)) enabled.value = true;
+    },
+    { deep: true }
+  );
+
   /** The schedule the planners should use, or null: off, or nothing restricted. */
   const active = computed<AvailabilitySchedule | null>(() =>
     enabled.value && !isUnrestricted(schedule.value) ? schedule.value : null
@@ -68,9 +78,10 @@ export const useAvailabilityStore = defineStore('availability', () => {
     return active.value ? compileAvailability(JSON.parse(JSON.stringify(active.value)), from - 86400) : undefined;
   }
 
-  function setSchedule(next: Partial<AvailabilitySchedule> | null | undefined, on = true) {
+  /** Replace the schedule (normalized) and turn it on. */
+  function setSchedule(next: Partial<AvailabilitySchedule> | null | undefined) {
     schedule.value = normalizeSchedule(next, schedule.value.timezone || browserZone());
-    enabled.value = on;
+    enabled.value = true;
   }
 
   return { enabled, schedule, active, activeKey, compiledFrom, setSchedule };

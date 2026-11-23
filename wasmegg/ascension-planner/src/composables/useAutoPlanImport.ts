@@ -115,7 +115,7 @@ export function useAutoPlanImport() {
         });
 
         // A plan made with an availability schedule brings it along, so regenerating reproduces it.
-        if (plan.availability) useAvailabilityStore().setSchedule(plan.availability, true);
+        if (plan.availability) useAvailabilityStore().setSchedule(plan.availability);
 
         // Hydrate stores so the form shows the correct numbers from the plan
         initialStateStore.hydrate(plan.initialState);
