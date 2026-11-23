@@ -61,25 +61,19 @@
 
       <div>
         <div class="mb-2 flex flex-wrap items-baseline gap-2">
-          <h4 class="text-xs font-bold text-slate-700">Dates to avoid</h4>
+          <h4 class="text-xs font-bold text-slate-700">Availability</h4>
           <span class="text-[11px] text-slate-400">
-            No prestige starts on these days (birthdays, holidays, a vacation): one that would is forced to wait until the day is
-            over, and the eggs your farm lays meanwhile carry into the next ascension. Continuing your current
-            ascension isn't affected.
+            No prestige starts outside your <b>Available</b> time (a prestige starts a build): one that would waits until
+            you're available, and the eggs your farm lays meanwhile carry into the next ascension. Continuing your current
+            ascension isn't affected. The same schedule is used by the Auto planner.
           </span>
         </div>
-        <AvoidDatesPicker v-model="store.avoidDates" :timezone="store.timezone" />
-      </div>
-
-      <div>
-        <div class="mb-2 flex flex-wrap items-baseline gap-2">
-          <h4 class="text-xs font-bold text-slate-700">Hours to avoid</h4>
-          <span class="text-[11px] text-slate-400">
-            No prestige starts in these hours each week (sleep, work): one that would is forced to wait until they're over, and the
-            eggs your farm lays meanwhile carry into the next ascension.
-          </span>
-        </div>
-        <BlockedHoursPicker v-model="store.blockedHours" :timezone="store.timezone" />
+        <label class="mb-3 flex cursor-pointer items-center gap-2">
+          <input v-model="availability.enabled" type="checkbox" class="h-4 w-4 accent-emerald-600" />
+          <span class="text-xs font-bold text-slate-700">Respect my schedule</span>
+          <span class="text-[11px] text-slate-400">{{ scheduleSummary }}</span>
+        </label>
+        <AvailabilityEditor v-model="availability.schedule" />
       </div>
     </div>
   </section>
@@ -87,15 +81,19 @@
 
 <script setup lang="ts">
 /** Chain Finder's filters, collapsed by default: which numbers of ascensions to show, whether
- *  prestiges may wait for eggs, and days and hours no prestige may start in (stores/instantSearch.ts
- *  `ascensionCounts`, `waitForEggs`, `avoidDates`, `blockedHours`). */
+ *  prestiges may wait for eggs (stores/instantSearch.ts `ascensionCounts`, `waitForEggs`), and the
+ *  player's availability schedule (stores/availability.ts), which no prestige may start outside of. */
 import { computed, ref } from 'vue';
-import AvoidDatesPicker from './AvoidDatesPicker.vue';
-import BlockedHoursPicker from './BlockedHoursPicker.vue';
+import AvailabilityEditor from '@/components/availability/AvailabilityEditor.vue';
+import { useAvailabilityStore } from '@/stores/availability';
+import { describeSchedule } from '@/lib/availability/describe';
 import { ALL_COUNTS, MAX_ASCENSIONS, useInstantSearchStore } from '@/stores/instantSearch';
 
 const store = useInstantSearchStore();
+const availability = useAvailabilityStore();
 const open = ref(false);
+const scheduleOn = computed(() => !!availability.active);
+const scheduleSummary = computed(() => describeSchedule(availability.schedule));
 
 const counts = computed(() => new Set(store.ascensionCounts));
 function setCounts(list: number[]) {
@@ -110,16 +108,14 @@ const activeCount = computed(
   () =>
     (countsFiltered.value ? 1 : 0) +
     (store.waitForEggs ? 0 : 1) +
-    (store.avoidDates.length ? 1 : 0) +
-    (store.blockedHours.length ? 1 : 0)
+    (scheduleOn.value ? 1 : 0)
 );
 /** What's on, for the closed header. */
 const summary = computed(() => {
   const bits: string[] = [];
   if (countsFiltered.value) bits.push(store.ascensionCounts.length ? `ascensions ${store.ascensionCounts.join(', ')}` : 'no ascension counts');
   if (!store.waitForEggs) bits.push('no waiting for eggs');
-  if (store.avoidDates.length) bits.push(`${store.avoidDates.length} day${store.avoidDates.length === 1 ? '' : 's'} avoided`);
-  if (store.blockedHours.length) bits.push(`${store.blockedHours.length} h/week blocked`);
+  if (scheduleOn.value) bits.push(scheduleSummary.value);
   return bits.join(' · ');
 });
 </script>

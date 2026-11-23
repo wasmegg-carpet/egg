@@ -275,8 +275,8 @@ still works, but:
 | 1 | `lib/availability`: types, compile, queries, DST tests (spring forward / fall back, a date override over a weekly hour, horizon extension) | Pure module + specs. **Done** |
 | 2 | Action classification `Record<ActionType, ActionClass>`, `isPlayerAction`; availability holds as marked `wait_for_time` | Typecheck green, no behavior change. **Done** |
 | 3 | Simulator: purchases wait (5.1), budgets in available time (5.2), sale anchoring (5.3), TE-phase shifts (5.5), between ascensions (5.6) | **Golden test: no schedule → byte-identical actions on existing specs**. **Done** (§5.3a) |
-| 4 | AAP UI: editor, store, inputs, results display | Usable in AAP |
-| 5 | Chain Finder onto the shared schedule + migration | Old filters keep working |
+| 4 | AAP UI: editor, store, inputs, results display | Usable in AAP. **Done** (screenshots: `out/availability-review/`, taken in Chain Finder, which needs no player) |
+| 5 | Chain Finder onto the shared schedule + migration | Old filters keep working. **Done**: its filters were never persisted, so nothing to migrate; the two old pickers are gone |
 | 6 | Table Builder: schedule input, schedule-aware cells, header field, prefix reuse, `tailTo` | `--verify` clean with a schedule |
 | 7 | Chain Finder reads the schedule from a custom table's header; mismatch warning | A custom table round-trips: build → save → search |
 

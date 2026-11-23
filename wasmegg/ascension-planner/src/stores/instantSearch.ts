@@ -5,12 +5,14 @@
  *
  * The search itself runs on one Web Worker (workers/instantSearch.worker.ts) that keeps the table.
  */
+import { useAvailabilityStore } from '@/stores/availability';
+import { compileAvailability, type AvailabilitySchedule } from '@/lib/availability/schedule';
+import { HOURS_HORIZON_DAYS } from '@/lib/availability/localTime';
 import { defineStore } from 'pinia';
 import { computed, markRaw, ref, shallowRef, watch } from 'vue';
 import { useInitialStateStore } from '@/stores/initialState';
 import { canonicalDelivered, EGG_ORDER } from '@/lib/instantSearch/precomputedLeg';
 import {
-  mergeBlocked,
   type Blocked,
   type FindOptions,
   type FoundRoutes,
@@ -18,7 +20,6 @@ import {
   USEFUL_STOP_MAX,
 } from '@/lib/instantSearch/routeFinder';
 import { chainGaps, type SpaceFilter } from '@/lib/instantSearch/chainSpace';
-import { avoidBlocked, hoursBlocked } from '@/lib/instantSearch/blockedTime';
 import type { TableHeader } from '@/lib/instantSearch/table';
 import { tableHeaderWarnings } from '@/buildTable/header';
 import { readTable } from '@/lib/instantSearch/table';
@@ -101,8 +102,7 @@ export interface InstantAnswer {
   hypothetical: boolean;
   /** The ascension in progress the routes start from (continued, or ended by prestiging now), or null. */
   inProgress: { claimedTE: number; buildStep?: BuildStep | null } | null;
-  /** The filters the search ran with (`blockFilters`): days to avoid and blocked weekly hours, in
-   *  `timezone`. */
+  /** The filter the search ran with (`blockFilters`): the availability schedule's key. */
   blocks: BlockFilters;
   /** Prestiges could wait for eggs (`waitForEggs`). */
   waitForEggs: boolean;
@@ -158,20 +158,20 @@ export interface Comparison {
   error: string;
 }
 
-/** What the prestige filters are set to: compared to tell whether an answer is out of date. */
+/** What the prestige filter is set to: the player's availability schedule (stores/availability.ts) as
+ *  its `activeKey`, '' when off. Compared to tell whether an answer is out of date. */
 export interface BlockFilters {
-  dates: string[];
-  hours: number[];
-  timezone: string;
+  availability: string;
 }
 
 /** Every number of ascensions, 1 to MAX_ASCENSIONS. */
 export const ALL_COUNTS = () => Array.from({ length: MAX_ASCENSIONS }, (_, i) => i + 1);
 
-/** The spans no prestige may start in, for a plan starting at `from`: the avoided days and the
- *  blocked hours laid out from then (lib/instantSearch/blockedTime.ts). */
-export function blockedSpans(f: BlockFilters, from: number): Blocked {
-  return mergeBlocked([...avoidBlocked(f.dates, f.timezone), ...hoursBlocked(f.hours, f.timezone, from)]);
+/** The spans no prestige may start in, for a plan starting at `from`: every time the schedule isn't
+ *  'Available' (a prestige starts a build, which needs it; lib/availability/PLAN.md §7.1), laid out
+ *  for the years a route can take. */
+export function blockedSpans(schedule: AvailabilitySchedule | null, from: number): Blocked {
+  return compileAvailability(schedule, from - 86400, HOURS_HORIZON_DAYS)?.belowAll ?? [];
 }
 
 export const useInstantSearchStore = defineStore('instantSearch', () => {
@@ -214,27 +214,18 @@ export const useInstantSearchStore = defineStore('instantSearch', () => {
   /** Filter: the numbers of ascensions to show. The search stops at the highest of them, so any lower
    *  count shows without a new search. */
   const ascensionCounts = ref<number[]>(ALL_COUNTS());
-  /** Filter: days (YYYY-MM-DD, read in `timezone`) no prestige may start on. */
-  const avoidDates = ref<string[]>([]);
-  /** Filter: weekly hours (0-167, Monday 00:00 first, in `timezone`) no prestige may start in. */
-  const blockedHours = ref<number[]>([]);
-  const blockFilters = computed<BlockFilters>(() => ({
-    dates: [...avoidDates.value],
-    hours: [...blockedHours.value].sort((a, b) => a - b),
-    timezone: timezone.value,
-  }));
+  /** Filter: the player's availability schedule, shared with the other planners. */
+  const availability = useAvailabilityStore();
+  const blockFilters = computed<BlockFilters>(() => ({ availability: availability.activeKey }));
   /** Filter: let a prestige wait whole hours when the eggs laid meanwhile end the route sooner
    *  (routeFinder.ts `holdRoute`). */
   const waitForEggs = ref(true);
-  const anyBlocks = (f: BlockFilters) => f.dates.length > 0 || f.hours.length > 0;
-  /** The prestige filters differ from what the shown answer was found with (the zone only counts
-   *  when some filter is on, either then or now). */
+  const anyBlocks = (f: BlockFilters) => !!f.availability;
+  /** The schedule differs from what the shown answer was found with. */
   const avoidChanged = computed(() => {
     const was = answer.value?.blocks;
     if (!was) return false;
-    const now = blockFilters.value;
-    if (!anyBlocks(was) && !anyBlocks(now)) return false;
-    return JSON.stringify(was) !== JSON.stringify(now);
+    return (was.availability ?? '') !== blockFilters.value.availability;
   });
   /** Waiting for eggs was turned on or off since the shown answer. */
   const waitsChanged = computed(() => !!answer.value && answer.value.waitForEggs !== waitForEggs.value);
@@ -727,7 +718,7 @@ export const useInstantSearchStore = defineStore('instantSearch', () => {
       siloMode: !!header.value?.deferForEarnings,
       earningsShift: earningsShift.value,
     };
-    const avoid = anyBlocks(asked.blocks) ? blockedSpans(asked.blocks, asked.start) : [];
+    const avoid = anyBlocks(asked.blocks) ? blockedSpans(availability.active, asked.start) : [];
     const options: InstantAnswer['options'] = {
       startTE: asked.startTE,
       start: asked.start,
@@ -919,8 +910,6 @@ export const useInstantSearchStore = defineStore('instantSearch', () => {
     hypotheticalDate,
     hypotheticalTime,
     ascensionCounts,
-    avoidDates,
-    blockedHours,
     avoidChanged,
     waitForEggs,
     waitsChanged,

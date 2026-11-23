@@ -203,6 +203,8 @@
 
 <script setup lang="ts">
 import { computed, reactive } from 'vue';
+import { describeSchedule } from '@/lib/availability/describe';
+import type { AvailabilitySchedule } from '@/lib/availability/schedule';
 import { lastTE, type Route, type RouteLeg } from '@/lib/instantSearch/routeFinder';
 import { MAX_ASCENSIONS, useInstantSearchStore, type InstantAnswer } from '@/stores/instantSearch';
 import { formatDuration, formatNumber } from '@/lib/format';
@@ -237,10 +239,8 @@ const filterNote = computed(() => {
   const bits: string[] = [];
   if (store.ascensionCounts.length < MAX_ASCENSIONS && store.ascensionCounts.length)
     bits.push(`Showing ${countsText.value} ascensions`);
-  const n = props.answer.blocks.dates.length;
-  const h = props.answer.blocks.hours.length;
-  if (n) bits.push(`no prestige on the ${n} avoided day${n === 1 ? '' : 's'}`);
-  if (h) bits.push(`none in your ${h} blocked hour${h === 1 ? '' : 's'} a week`);
+  const key = props.answer.blocks.availability;
+  if (key) bits.push(`no prestige outside your available time (${describeSchedule(JSON.parse(key) as AvailabilitySchedule)})`);
   const text = bits.join('; ');
   return text ? `${text[0].toUpperCase()}${text.slice(1)}.` : '';
 });
