@@ -307,7 +307,7 @@ still works, but:
 | 4 | AAP UI: editor, store, inputs, results display | Usable in AAP. **Done** (screenshots: `out/availability-review/`, taken in Chain Finder, which needs no player) |
 | 5 | Chain Finder onto the shared schedule + migration | Old filters keep working. **Done**: its filters were never persisted, so nothing to migrate; the two old pickers are gone |
 | 6 | Table Builder: schedule input, schedule-aware cells, header field, prefix reuse, `tailTo` | `--verify` clean with a schedule. **Done** (§7.4) |
-| 7 | Chain Finder reads the schedule from a custom table's header; mismatch warning | A custom table round-trips: build → save → search. **Done** (§7.4); round trip with the overnight table pending |
+| 7 | Chain Finder reads the schedule from a custom table's header; mismatch warning | A custom table round-trips: build → save → search. **Done** (§7.4). Round trip with the overnight table (TE 200–339, Chicago test week, 157 min on 7 cores, 5.1 MB): header `availability` and `simVersion` 09e8cbbc read back, no warning against the same schedule, `tailTo` matches cell.ts on 396 tails, and 250→330 searches in 0.4 s at 160.96 d (160.83 d without the schedule) |
 
 Scenario specs use the standard test account (max epic research and colleggtibles, ≥150 TE, all T4L artifacts)
 with "Sleep 22:00–05:00 daily, Shifts only". Check that:
