@@ -157,6 +157,10 @@ schedule are byte-identical.
   limit-checked at landing, so nothing is bought sale-priced inside a blocked stretch at the sale's end.
   `availability.spec.ts` checks this. A smarter C3 that plans for the cut-off is a possible later change.
 - **Prestige** (§5.6): `holdNextPrestige` / `prestigeStartAt` are pure; the generator calls them in phase 4.
+- **Classes vs placement**: `ACTION_CLASS` / `classOf` / `levelFor` (`lib/availability/actions.ts`) state the
+  rules and drive the hold count and the scenario specs' checks. The simulator doesn't look them up: it
+  encodes the same levels where it places each hold (purchases and build-phase shifts 'all', TE-phase
+  shifts 'shift', prestige 'all').
 
 ### 5.4 Silo cap: ignored (decided 2026-11-22)
 
