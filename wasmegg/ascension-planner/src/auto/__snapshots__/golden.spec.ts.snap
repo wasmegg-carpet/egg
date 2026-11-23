@@ -1,0 +1,148 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden: a two-ascension chain > 180→220→260 from Tue 09:00 1`] = `
+[
+  {
+    "digest": "5df69d33e3c9e2b7",
+    "endTE": 220,
+    "endTime": 1810189661.5985146,
+    "key": "2-sale",
+  },
+  {
+    "digest": "c415545026ecf857",
+    "endTE": 260,
+    "endTime": 1817659773.3749259,
+    "key": "2-sale-tier13",
+  },
+]
+`;
+
+exports[`golden: one ascension, every variant > 150→200 Fri 05:00 1`] = `
+[
+  {
+    "actions": 3317,
+    "digest": "bffc1c4bd0ccd4da",
+    "endTE": 200,
+    "key": "1-sale",
+    "seconds": 13475230.705,
+  },
+  {
+    "actions": 3391,
+    "digest": "a695f97a8254c976",
+    "endTE": 200,
+    "key": "2-sale",
+    "seconds": 12256716.755,
+  },
+  {
+    "actions": 3413,
+    "digest": "91c98d74daee2812",
+    "endTE": 200,
+    "key": "3-sale",
+    "seconds": 11845979.976,
+  },
+]
+`;
+
+exports[`golden: one ascension, every variant > 150→200 Mon 00:00 1`] = `
+[
+  {
+    "actions": 3342,
+    "digest": "2eb7f0a275b34da3",
+    "endTE": 200,
+    "key": "1-sale",
+    "seconds": 12649196.065,
+  },
+  {
+    "actions": 3405,
+    "digest": "8eefcc8b421bd581",
+    "endTE": 200,
+    "key": "2-sale",
+    "seconds": 12003134.643,
+  },
+  {
+    "actions": 3421,
+    "digest": "b0d276c05ec8b824",
+    "endTE": 200,
+    "key": "3-sale",
+    "seconds": 11924538.449,
+  },
+]
+`;
+
+exports[`golden: one ascension, every variant > 200→260 Wed 14:00 defer 1`] = `
+[
+  {
+    "actions": 3530,
+    "digest": "f39ce7906e43b32a",
+    "endTE": 260,
+    "key": "1-sale",
+    "seconds": 17844205.626,
+  },
+  {
+    "actions": 3776,
+    "digest": "79684c3d4ef8d3da",
+    "endTE": 260,
+    "key": "2-sale-tier13",
+    "seconds": 14615498.239,
+  },
+  {
+    "actions": 3890,
+    "digest": "35a82bb9c9582d9d",
+    "endTE": 260,
+    "key": "3-sale-tier13",
+    "seconds": 12897636.866,
+  },
+]
+`;
+
+exports[`golden: one ascension, every variant > 250→300 Fri 12:00 1`] = `
+[
+  {
+    "actions": 4162,
+    "digest": "6cca4ab083f962d1",
+    "endTE": 300,
+    "key": "1-sale-tier13",
+    "seconds": 10273892.764,
+  },
+  {
+    "actions": 4388,
+    "digest": "89fbaf2fe28cbee4",
+    "endTE": 300,
+    "key": "2-sale-tier13",
+    "seconds": 9078713.798,
+  },
+  {
+    "actions": 4409,
+    "digest": "8d7fd738318c0dd4",
+    "endTE": 300,
+    "key": "3-sale-tier13",
+    "seconds": 9301120.492,
+  },
+]
+`;
+
+exports[`golden: one ascension, every variant > 250→300 Mon 10:00 1`] = `
+[
+  {
+    "actions": 4308,
+    "digest": "065af6c719548f9a",
+    "endTE": 300,
+    "key": "1-sale-tier13",
+    "seconds": 9313900.165,
+  },
+  {
+    "actions": 4373,
+    "digest": "e791617d62cf7505",
+    "endTE": 300,
+    "key": "2-sale-tier13",
+    "seconds": 9192907.84,
+  },
+  {
+    "actions": 4394,
+    "digest": "9b2b79db626331ba",
+    "endTE": 300,
+    "key": "3-sale-tier13",
+    "seconds": 9333975.016,
+  },
+]
+`;
