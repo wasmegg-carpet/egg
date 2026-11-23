@@ -1,6 +1,6 @@
 import type { EngineState, SimulationContext, ShiftResult } from '../types';
-import { applyShiftIfNeeded } from './helpers/actionHelpers';
 import { runVehiclesForTimeLimit } from './helpers/vehicles';
+import { holdThenShiftIfNeeded, wallBudget } from './helpers/availability';
 
 /**
  * K1 Shift Strategy:
@@ -16,12 +16,12 @@ import { runVehiclesForTimeLimit } from './helpers/vehicles';
  * else. See `planVehiclesForTimeLimit`'s doc comment for the full rationale.
  */
 export function runK1(startState: EngineState, context: SimulationContext, timeLimit: number = 1800): ShiftResult {
-  const { state, actions: shiftActions } = applyShiftIfNeeded(startState, context, 'kindness');
-  const plan = runVehiclesForTimeLimit(state, context, timeLimit);
+  const { state, actions: shiftActions, elapsedSeconds: heldSeconds } = holdThenShiftIfNeeded(startState, context, 'kindness');
+  const plan = runVehiclesForTimeLimit(state, context, wallBudget(state, context, timeLimit));
 
   return {
     actions: [...shiftActions, ...plan.actions],
-    elapsedSeconds: plan.elapsedSeconds,
+    elapsedSeconds: heldSeconds + plan.elapsedSeconds,
     endState: plan.endState,
   };
 }

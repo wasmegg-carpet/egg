@@ -2,6 +2,8 @@ import type { EngineState, SimulationContext, ShiftResult } from '../types';
 import { getOptimalELRSetFromSource } from 'lib/planners/artifacts/virtue';
 import { createSimAction } from '@/types/actions/meta';
 import { applyShiftAction, applyDecoratedAction } from './helpers/actionHelpers';
+import { holdBuildPhase } from './helpers/availability';
+import type { Action } from '@/types/actions/meta';
 import { contextDeliverySource } from '../loadout/resolve';
 
 /**
@@ -30,6 +32,11 @@ export function runH1(state: EngineState, context: SimulationContext): ShiftResu
     assumeMaxHabsVehicles: true, // H1 is near the end, we likely have CU and max vehicles
   });
 
+  // 0. Hold for the schedule: H1 is a build-phase shift with its artifact swap (helpers/availability.ts).
+  const held: Action[] = [];
+  const hold = holdBuildPhase(state, held, 0, context, 'shift');
+  state = hold.currentState;
+
   // 1. Shift to Humility
   const shifted = applyShiftAction(state, context, 'humility');
 
@@ -48,8 +55,8 @@ export function runH1(state: EngineState, context: SimulationContext): ShiftResu
   );
 
   return {
-    actions: [shifted.action, updated.action, equipped.action],
-    elapsedSeconds: 0, // Shifting and swapping artifacts are both instantaneous
+    actions: [...held, shifted.action, updated.action, equipped.action],
+    elapsedSeconds: hold.elapsedSeconds, // Shifting and swapping artifacts are both instantaneous
     endState: equipped.state,
   };
 }

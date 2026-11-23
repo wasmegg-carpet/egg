@@ -74,14 +74,28 @@ export function isPlayerAction(type: ActionType): boolean {
   return cls === 'prestige' || cls === 'build' || cls === 'shift';
 }
 
-/** Whether `action` is a wait the planner added to hold for the player's schedule. */
+type Hold = { need: string; from: number; to: number };
+
+const holdOf = (action: { type: ActionType; payload: unknown }): Hold | undefined =>
+  action.type.startsWith('wait_for_') ? (action.payload as { availability?: Hold })?.availability : undefined;
+
+/** Whether `action` is (part of) a wait the planner added to hold for the player's schedule. */
 export function isAvailabilityHold(action: { type: ActionType; payload: unknown }): boolean {
-  return action.type === 'wait_for_time' && !!(action.payload as { availability?: unknown })?.availability;
+  return !!holdOf(action);
 }
 
-/** "Plan adjusted N times for availability": the holds in an action list. */
+/**
+ * "Plan adjusted N times for availability": the holds in an action list. A hold that crosses a sale or
+ * boost boundary is several waits marked with the same hold; it counts once.
+ */
 export function countAvailabilityHolds(actions: readonly { type: ActionType; payload: unknown }[]): number {
   let n = 0;
-  for (const a of actions) if (isAvailabilityHold(a)) n++;
+  let last: Hold | undefined;
+  for (const a of actions) {
+    const h = holdOf(a);
+    if (!h) continue;
+    if (!last || last.from !== h.from || last.to !== h.to || last.need !== h.need) n++;
+    last = h;
+  }
   return n;
 }

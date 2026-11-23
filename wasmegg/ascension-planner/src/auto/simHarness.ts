@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { deriveNextStartState, runAscensionFromC3Variant, runUntilShift } from '@/auto/ascension';
 import { runC3Variants } from '@/auto/shifts/c3';
 import { TIER_13_MIN_STARTING_TE } from '@/buildTable/cell';
+import { prestigeStartAt } from '@/auto/shifts/helpers/availability';
 import type { Action } from '@/types/actions/meta';
 import type { AscensionSummary, EngineState, SimulationContext } from '@/auto/types';
 
@@ -25,6 +26,9 @@ export function runStep(
   targetTE: number
 ): StepVariant[] {
   const context: SimulationContext = { ...baseContext, ascensionStartTime: start, planStartOffset: 0 };
+  if (context.availability && prestigeStartAt(context, start) !== start) {
+    throw new Error('runStep: start in blocked time; pass prestigeStartAt(context, start)');
+  }
   const pre = runUntilShift(state, context, 'C3');
   const preC3 = { actions: pre.actions, state: pre.state, elapsedSeconds: pre.elapsedSeconds };
   const variants = runC3Variants(pre.state, context, 3, startTE < TIER_13_MIN_STARTING_TE).filter(v => !v.impossible);

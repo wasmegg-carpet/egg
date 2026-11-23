@@ -1,6 +1,7 @@
 import type { Action } from '@/types/actions/meta';
 import { createSimAction } from '@/types/actions/meta';
 import type { EngineState, SimulationContext, ShiftResult } from '../types';
+import { holdBuildPhase, wallBudget } from './helpers/availability';
 import { isTierUnlocked, getTiers, getResearchById } from '../../calculations/commonResearch';
 import { rankResearchByROI, buyWhilePassingCheck } from 'lib/planners/calculations/researchRanking';
 import {
@@ -55,6 +56,15 @@ export function runC1(
   let currentState: EngineState = { ...startState, maxELR: peakELR };
   let elapsedSeconds = 0;
   const actions: Action[] = [];
+
+  // Availability (helpers/availability.ts): C1 starts building at once, so it waits for an available
+  // moment first, and its time limit counts available time only. Both no-ops without a schedule.
+  if (context.availability) {
+    const held = holdBuildPhase(currentState, actions, elapsedSeconds, context, 'build');
+    currentState = held.currentState;
+    elapsedSeconds = held.elapsedSeconds;
+    timeLimit = elapsedSeconds + wallBudget(currentState, context, timeLimit);
+  }
 
   // C1-C3 is the earnings-farming phase of an ascension — H1 is the only shift that should ever
   // switch to ELR gear (see h1.ts). C1 runs at the start of EVERY ascension in a chain, including

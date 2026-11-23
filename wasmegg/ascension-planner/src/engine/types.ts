@@ -65,6 +65,11 @@ export interface SimulationContext {
    */
   loadoutInputs?: import('@/auto/loadout/types').AutoLoadoutInputs;
   deferForEarningsMode: boolean;
+  /**
+   * Auto planner only: the player's availability schedule, compiled (lib/availability). Absent means
+   * always available, and every availability code path is skipped, so plans are unchanged.
+   */
+  availability?: import('@/lib/availability/schedule').CompiledAvailability;
   // TODO: Add any other global context needed (e.g. events?)
 }
 

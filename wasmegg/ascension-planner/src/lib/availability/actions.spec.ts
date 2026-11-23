@@ -25,12 +25,12 @@ describe('action classes', () => {
     );
   });
 
-  it('counts holds, not plain waits', () => {
-    const hold = createSimAction('wait_for_time', {
-      totalTimeSeconds: 60,
-      availability: { need: 'all', held: 'build', from: 0, to: 60 },
-    });
+  it('counts holds, not plain waits, and a split hold once', () => {
+    const hold = (from: number) =>
+      createSimAction('wait_for_time', { totalTimeSeconds: 60, availability: { need: 'all', held: 'build', from, to: from + 60 } });
     const plain = createSimAction('wait_for_time', { totalTimeSeconds: 60 });
-    expect(countAvailabilityHolds([hold, plain, hold])).toBe(2);
+    const toggle = createSimAction('toggle_sale', { saleType: 'research', active: true, multiplier: 0.3 });
+    // One hold split by a sale toggle, a plain wait, a second hold.
+    expect(countAvailabilityHolds([hold(0), toggle, hold(0), plain, hold(500)])).toBe(2);
   });
 });

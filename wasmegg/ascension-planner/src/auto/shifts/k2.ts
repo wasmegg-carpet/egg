@@ -1,5 +1,5 @@
 import type { EngineState, SimulationContext, ShiftResult } from '../types';
-import { applyShiftIfNeeded } from './helpers/actionHelpers';
+import { holdThenShiftIfNeeded } from './helpers/availability';
 import { runMaxVehiclesPlan } from './helpers/vehicles';
 
 /**
@@ -9,12 +9,12 @@ import { runMaxVehiclesPlan } from './helpers/vehicles';
  * 3. Max train lengths.
  */
 export function runK2(startState: EngineState, context: SimulationContext): ShiftResult {
-  const { state, actions: shiftActions } = applyShiftIfNeeded(startState, context, 'kindness');
+  const { state, actions: shiftActions, elapsedSeconds: heldSeconds } = holdThenShiftIfNeeded(startState, context, 'kindness');
   const plan = runMaxVehiclesPlan(state, context, Infinity);
 
   return {
     actions: [...shiftActions, ...plan.actions],
-    elapsedSeconds: plan.elapsedSeconds,
+    elapsedSeconds: heldSeconds + plan.elapsedSeconds,
     endState: plan.endState,
   };
 }

@@ -6,7 +6,7 @@ import { computeRealisticELR } from 'lib/planners/calculations/realisticELR';
 import { calculateArtifactModifiers } from '@/lib/artifacts';
 import { countTEThresholdsPassed } from '@/lib/truthEggs';
 import { computeTEEarned, timeToEarnTE } from '../te-thresholds';
-import { applyShiftIfNeeded } from './helpers/actionHelpers';
+import { holdThenShiftIfNeeded } from './helpers/availability';
 import { runMaxVehiclesPlan } from './helpers/vehicles';
 import type { VirtueEgg } from '@/types';
 
@@ -37,14 +37,14 @@ export function runK3(
   maxWaitSeconds: number = Infinity,
   egg: VirtueEgg = 'kindness'
 ): ShiftResult {
-  // 1. Shift to the wait egg (if not already on it)
-  const shifted = applyShiftIfNeeded(startState, context, egg);
+  // 1. Shift to the wait egg (if not already on it), held for the schedule first: K3 buys too.
+  const shifted = holdThenShiftIfNeeded(startState, context, egg);
 
   // 2. Buy any remaining vehicles/trains (unbounded, same as this shift's previous behavior)
   const vehiclePlan = runMaxVehiclesPlan(shifted.state, context, Infinity);
 
   let currentState = vehiclePlan.endState;
-  let elapsedSeconds = vehiclePlan.elapsedSeconds;
+  let elapsedSeconds = shifted.elapsedSeconds + vehiclePlan.elapsedSeconds;
   const actions = [...shifted.actions, ...vehiclePlan.actions];
 
   const getAbsTime = () =>

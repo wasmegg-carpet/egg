@@ -139,6 +139,25 @@ but touches many lines.
 - **The 1-sale vs 2-sale choice, openings (CKI/CIK) and C3 variants** need no special code: they are already
   chosen by simulating, so they adapt on their own. This is where most of the feature's value comes from for free.
 
+### 5.3a As built (phase 3)
+
+All of §5 lives in `src/auto/shifts/helpers/availability.ts`, and every function there returns at once
+without `context.availability`; the golden spec (`src/auto/golden.spec.ts`) proves plans without a
+schedule are byte-identical.
+
+- **Wall budgets** (§5.2): each shift turns its limit into the wall-clock span that many available seconds
+  cover from its start (`wallBudget`), once. Every existing `elapsed + wait > limit` check is untouched.
+- **Landing check**: a purchase's fit is judged where it would really land, after its hold (`landingDelay`).
+  One that would be held past its limit isn't waited for at all.
+- **Holds**: research buys hold then price again (a sale may have started or ended); vehicle, hab and silo
+  plans hold, then work out later waits from the real bank (`plannedWait`). Build-phase shifts hold before
+  shifting (`holdThenShiftIfNeeded`); TE-phase shifts hold on the egg the farm is on, crediting TE
+  (`holdTEPhase`), and only when the shift really happens.
+- **Sale deadlines** (§5.3): C3's plans are not re-planned around the schedule. Its purchases are held and
+  limit-checked at landing, so nothing is bought sale-priced inside a blocked stretch at the sale's end.
+  `availability.spec.ts` checks this. A smarter C3 that plans for the cut-off is a possible later change.
+- **Prestige** (§5.6): `holdNextPrestige` / `prestigeStartAt` are pure; the generator calls them in phase 4.
+
 ### 5.4 Silo cap: ignored (decided 2026-11-22)
 
 Earnings and egg laying keep accruing at the flat rate through blocked time, uncapped, as AAP does today. The
@@ -255,7 +274,7 @@ still works, but:
 | 0 | Settle the §9 questions | This doc updated |
 | 1 | `lib/availability`: types, compile, queries, DST tests (spring forward / fall back, a date override over a weekly hour, horizon extension) | Pure module + specs. **Done** |
 | 2 | Action classification `Record<ActionType, ActionClass>`, `isPlayerAction`; availability holds as marked `wait_for_time` | Typecheck green, no behavior change. **Done** |
-| 3 | Simulator: purchases wait (5.1), budgets in available time (5.2), sale anchoring (5.3), TE-phase shifts (5.5), between ascensions (5.6) | **Golden test: no schedule → byte-identical actions on existing specs** |
+| 3 | Simulator: purchases wait (5.1), budgets in available time (5.2), sale anchoring (5.3), TE-phase shifts (5.5), between ascensions (5.6) | **Golden test: no schedule → byte-identical actions on existing specs**. **Done** (§5.3a) |
 | 4 | AAP UI: editor, store, inputs, results display | Usable in AAP |
 | 5 | Chain Finder onto the shared schedule + migration | Old filters keep working |
 | 6 | Table Builder: schedule input, schedule-aware cells, header field, prefix reuse, `tailTo` | `--verify` clean with a schedule |

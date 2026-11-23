@@ -9,6 +9,7 @@ import {
   runSmartBuyForSeconds,
 } from './helpers/milestones';
 import { applyShiftAction } from './helpers/actionHelpers';
+import { holdBuildPhase } from './helpers/availability';
 import { advanceTimeWithBoundaries } from './helpers/advanceTime';
 import { runWithEarningsEventDeferral, MULTI_LAYERING_ID } from './helpers/earningsEventDeferral';
 import { computeSnapshot } from 'lib/planners/engine/compute';
@@ -352,6 +353,13 @@ export function runC3(
         buildFinalSaleGapBuyNotePayload(purchaseCount, elapsedSeconds, totalSpent)
     );
   };
+
+  // 0. Hold for the schedule before the shift (helpers/availability.ts).
+  {
+    const held = holdBuildPhase(currentState, actions, elapsedSeconds, context, 'shift', 'all', getAbsTime());
+    currentState = held.currentState;
+    elapsedSeconds = held.elapsedSeconds;
+  }
 
   // 1. Shift to Curiosity
   const shifted = applyShiftAction(currentState, context, 'curiosity');

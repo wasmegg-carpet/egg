@@ -6,7 +6,7 @@ import { maxSilos } from 'lib/planners/stores/silos';
 import { isResearchSaleActive, getNextSaleEnd } from 'lib/planners/events';
 import { buildR1LookaheadNotePayload } from 'lib/planners/actions/notes';
 import type { DeferralCheckpoint } from './helpers/earningsEventDeferral';
-import { applyShiftIfNeeded } from './helpers/actionHelpers';
+import { holdThenShiftIfNeeded, wallBudget } from './helpers/availability';
 import {
   createMilestoneShiftHelpers,
   runTierUnlockMilestone,
@@ -45,13 +45,15 @@ const C2_TIME_LIMIT_SECONDS = 14400; // 4 hours
  * overall time budget.
  */
 export function runC2(startState: EngineState, context: SimulationContext): ShiftResult {
-  const shifted = applyShiftIfNeeded(startState, context, 'curiosity');
+  const shifted = holdThenShiftIfNeeded(startState, context, 'curiosity');
 
   let currentState = shifted.state;
-  let elapsedSeconds = 0;
+  // Starts at any hold for the schedule; the budget counts available time only (helpers/availability.ts).
+  let elapsedSeconds = shifted.elapsedSeconds;
   const actions = [...shifted.actions];
+  const timeLimit = shifted.elapsedSeconds + wallBudget(currentState, context, C2_TIME_LIMIT_SECONDS);
 
-  const remainingBudget = () => C2_TIME_LIMIT_SECONDS - elapsedSeconds;
+  const remainingBudget = () => timeLimit - elapsedSeconds;
 
   const runMilestone = (result: ShiftResult) => {
     currentState = result.endState;

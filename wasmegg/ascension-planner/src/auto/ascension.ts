@@ -1,4 +1,5 @@
 import { type Action, generateActionId } from '@/types/actions/meta';
+import { holdTEPhase, holdThenShiftIfNeeded } from './shifts/helpers/availability';
 import { computeSnapshot } from 'lib/planners/engine/compute';
 import { countTEThresholdsPassed, getThresholdForTE } from '@/lib/truthEggs';
 import { timeToEarnTE } from './te-thresholds';
@@ -8,7 +9,6 @@ import type { EngineState, SimulationContext, AscensionSummary, ShiftResult } fr
 import { runC1 } from './shifts/c1';
 import { runK1 } from './shifts/k1';
 import { runI1, habsMaxed, I1_TIME_LIMIT_SECONDS } from './shifts/i1';
-import { applyShiftAction } from './shifts/helpers/actionHelpers';
 import { runC2 } from './shifts/c2';
 import { runK2 } from './shifts/k2';
 import { runR1 } from './shifts/r1';
@@ -256,10 +256,10 @@ function continueOpening(
   const runC1Visit = (state: EngineState): ShiftResult => {
     const equip = actions.length === 0 && equipEarningsSet;
     if (state.currentEgg === 'curiosity') return runC1(state, context, c1TimeLimit, undefined, equip);
-    const shifted = applyShiftAction(state, context, 'curiosity');
+    // Held for the schedule first (a no-op without one): a build-phase shift needs 'all'.
+    const shifted = holdThenShiftIfNeeded(state, context, 'curiosity');
     const c1 = runC1(shifted.state, context, c1TimeLimit, undefined, equip);
-    const leading = shifted.saleToggleAction ? [shifted.action, shifted.saleToggleAction] : [shifted.action];
-    return { ...c1, actions: [...leading, ...c1.actions] };
+    return { ...c1, actions: [...shifted.actions, ...c1.actions], elapsedSeconds: shifted.elapsedSeconds + c1.elapsedSeconds };
   };
 
   const lastIIndex = visits.lastIndexOf('I');
@@ -586,7 +586,7 @@ export function runAscension(
   let buildWaitEgg: VirtueEgg = 'kindness';
 
   /** Runs one TE-earning shift on `egg` from `state`, `elapsedSeconds` into the ascension. */
-  const runTEEarningShift = (state: EngineState, egg: VirtueEgg, elapsedSeconds: number): ShiftResult => {
+  const runTEEarningShiftNow = (state: EngineState, egg: VirtueEgg, elapsedSeconds: number): ShiftResult => {
     const currentTEs: Record<VirtueEgg, number> = {
       curiosity: countTEThresholdsPassed(state.eggsDelivered['curiosity'] || 0),
       integrity: countTEThresholdsPassed(state.eggsDelivered['integrity'] || 0),
@@ -637,6 +637,33 @@ export function runAscension(
     return isBuildWait
       ? runK3(state, context, buildPhaseEnd, targets[egg], maxWaitSeconds, egg)
       : runTEWaitShift(state, context, egg, targets[egg], peakELR, maxWaitSeconds);
+  };
+
+  /**
+   * `runTEEarningShiftNow`, held for the schedule (lib/availability/PLAN.md §5.5): a TE-phase shift
+   * needs 'shift'. Run once as is; only when that really shifts, at a moment the schedule blocks, run
+   * it again after holding on the egg the farm is on, so its target counts the TE laid meanwhile. A
+   * shift that doesn't happen holds nothing, so no idle time is added at an ascension's end.
+   */
+  const runTEEarningShift = (state: EngineState, egg: VirtueEgg, elapsedSeconds: number): ShiftResult => {
+    const locked = lockedEggs.length;
+    const plain = runTEEarningShiftNow(state, egg, elapsedSeconds);
+    if (!context.availability || egg === buildWaitEgg || !plain.actions.some(a => a.type === 'shift')) return plain;
+    const remaining = targetEndTime ? Math.max(0, targetEndTime - (startTime + elapsedSeconds)) : Infinity;
+    const hold = holdTEPhase(state, context, state.maxELR || 0, remaining);
+    if (!hold.actions.length) return plain;
+    lockedEggs.length = locked;
+    if (hold.elapsedSeconds >= remaining) {
+      // The deadline ran out during the hold: this shift never happens.
+      lockedEggs.push(egg);
+      return hold;
+    }
+    const after = runTEEarningShiftNow(hold.endState, egg, elapsedSeconds + hold.elapsedSeconds);
+    return {
+      actions: [...hold.actions, ...after.actions],
+      elapsedSeconds: hold.elapsedSeconds + after.elapsedSeconds,
+      endState: after.endState,
+    };
   };
 
   for (const shift of allShifts) {
@@ -906,6 +933,15 @@ export function runContinueCurrent(
   // in here that could throw that off).
   for (const egg of eggsToVisit) {
     currentState.lastStepTime = totalElapsedSeconds;
+    // A shift to another egg waits for the schedule (no-op without one), laying on this egg meanwhile.
+    if (context.availability && currentState.currentEgg !== egg && targets[egg] > countTEThresholdsPassed(currentState.eggsDelivered[egg] || 0)) {
+      const left = hasDeadline ? Math.max(0, targetEndTime! - (startTime + totalElapsedSeconds)) : Infinity;
+      const hold = holdTEPhase(currentState, context, currentELR, left);
+      currentActions.push(...hold.actions);
+      currentState = hold.endState;
+      totalElapsedSeconds += hold.elapsedSeconds;
+      currentState.lastStepTime = totalElapsedSeconds;
+    }
     const result = runTEWaitShift(currentState, context, egg, targets[egg], currentELR);
 
     currentActions.push(...result.actions);
