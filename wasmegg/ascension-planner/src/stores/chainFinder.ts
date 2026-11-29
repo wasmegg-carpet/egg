@@ -40,7 +40,7 @@ import { backupGearContext, gearChanges, gearStamp, gearTableNames, tableName } 
 import { instantDeliveryScale } from '@/lib/chainFinder/deliveryScale';
 import { colleggtibleChanges as colleggtibleChangesSince } from '@/lib/chainFinder/colleggtibleChanges';
 import { simChangesSince } from '@/lib/chainFinder/simChanges';
-import { fetchOneDayBuilds, oneDaySetFor, oneDayTarget, type OneDayBuilds } from '@/lib/chainFinder/oneDayBuilds';
+import { fetchOneDayBuilds, oneDaySetFor, oneDayStale, oneDayTarget, type OneDayBuilds } from '@/lib/chainFinder/oneDayBuilds';
 import { getArtifact, getOptimalEarningsSet } from '@/lib/artifacts';
 import { readCurrentAscension, type CurrentAscension } from '@/lib/chainFinder/currentAscension';
 import type { BuildStep } from '@/auto/buildStep';
@@ -267,9 +267,14 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
   /** The loaded table's lowest one-day row (worker `oneDayRow`), on its own earnings artifacts. */
   const tableOneDayRow = ref<number | null>(null);
   /** The store's one-day TEs for every delivery set, fetched as the page loads; null until (or unless)
-   *  it is there. */
+   *  it is there, and when the simulator or the colleggtibles changed since it was built (a stale
+   *  answer is worse than the loaded table's own). */
   const oneDayFile = shallowRef<OneDayBuilds | null>(null);
-  fetchOneDayBuilds().then(f => (oneDayFile.value = f));
+  fetchOneDayBuilds().then(f => {
+    const behind = f ? oneDayStale(f) : [];
+    if (behind.length) console.info(`Chain Finder: one-day builds file is behind (${behind.join(', ')}); using the table's own`);
+    oneDayFile.value = f && !behind.length ? f : null;
+  });
   /** What's missing or unexpected in the loaded table's header (buildTable/header.ts). */
   const headerWarnings = computed(() =>
     header.value

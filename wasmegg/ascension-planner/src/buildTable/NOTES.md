@@ -189,8 +189,15 @@ Proposed experiments, not yet run (~20–30 min):
 
 ```
 pnpm table:build
-node dist-scripts/oneDayBuilds.js --out out/one-day-builds.json     # upload as tables/one-day-builds.json
+node dist-scripts/oneDayBuilds.js          # out/table-one-day-builds.bin.gz: upload it on the store's page
 ```
+
+- The table store takes only table files under table names, so the answers are packed into the header
+  (`oneDayBuilds`) of a one-row placeholder table, `table-one-day-builds.bin.gz` (`buildTable/oneDayPack.ts`).
+  No delivery set, no `deliveryKey`, TE 0–0: no catalog lookup picks it as a table.
+- It is stamped like a table (`simChange`, `colleggtibles`). A new or retuned customegg changes the answers
+  without any simulator change, so rebuild and upload after either; until then the Chain Finder ignores the
+  file (`oneDayStale`) and reads the loaded table instead.
 
 - First run at `6602e1e5`: 301–336 TE, maxed set 319. Weaker delivery sets often need *less*: their full rate is
   shipping-capped lower, so fewer research levels reach it.

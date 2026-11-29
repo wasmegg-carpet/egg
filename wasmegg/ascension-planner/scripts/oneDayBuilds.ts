@@ -6,27 +6,40 @@
  * set's full delivery rate (routeFinder.ts `isOneDayBuild`, against the set's k3 peak).
  *
  *   pnpm table:build
- *   node dist-scripts/oneDayBuilds.js [--out out/one-day-builds.json] [--jobs 7] [--sets 3]
+ *   node dist-scripts/oneDayBuilds.js [--out out] [--jobs 7] [--sets 3]
  *
- * Writes the JSON the Chain Finder reads (lib/chainFinder/oneDayBuilds.ts): upload it to the table store
- * as `tables/one-day-builds.json`. A player with weaker earnings artifacts needs their Clothed TE
- * shortfall more (the Chain Finder adds it, as it reads the table).
+ * Writes OUT/table-one-day-builds.bin and .bin.gz (the answers packed as a placeholder table,
+ * buildTable/oneDayPack.ts, since the table store takes only table files) and a .json copy to read.
+ * Upload the .bin.gz on the table store's page as it is named. A player with weaker earnings artifacts
+ * needs their Clothed TE shortfall more (the Chain Finder adds it, as it reads the table). Rebuild and
+ * upload again after a simulator change or a new or retuned colleggtible: the Chain Finder stops using
+ * a file that is behind on either.
  *
  * The lowest TE is found by halving between ONE_DAY_FROM and ONE_DAY_TO, then checked: the TE below it
  * must fail and the few above it pass, or the set is reported as not monotone.
  */
 import { fork } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { cteBonusOf, k3Record, runTask } from '@/buildTable/task';
 import { maxedContext, MAXED_EARNINGS } from '@/buildTable/maxedAccount';
 import { SEED_HOURS } from '@/buildTable/prefixReuse';
 import { deliveryKey } from '@/buildTable/header';
 import { isOneDayBuild } from '@/lib/chainFinder/routeFinder';
 import { LATEST_SIM_CHANGE } from '@/lib/chainFinder/simChanges';
+import { currentColleggtibles } from '@/lib/chainFinder/colleggtibleChanges';
+import { packOneDayBuilds } from '@/buildTable/oneDayPack';
+import { readTable } from '@/lib/chainFinder/table';
 import { tableBuilderDeliveryIds } from '@/lib/tableBuilder/deliveryArtifacts';
 import { allDeliverySelections } from '@/lib/tableBuilder/existingTable';
-import { ONE_DAY_FROM, ONE_DAY_TO, type OneDayBuildSet, type OneDayBuilds } from '@/lib/chainFinder/oneDayBuilds';
+import {
+  ONE_DAY_FILE,
+  ONE_DAY_FROM,
+  ONE_DAY_TO,
+  readOneDayBuilds,
+  type OneDayBuildSet,
+  type OneDayBuilds,
+} from '@/lib/chainFinder/oneDayBuilds';
 import { simVersion } from './simVersion';
 
 function arg(name: string, dflt?: string): string | undefined {
@@ -81,7 +94,7 @@ function workerMain(): void {
 // --- Parent side ----------------------------------------------------------------------------------
 
 async function main(): Promise<void> {
-  const out = arg('out', 'out/one-day-builds.json')!;
+  const out = arg('out', 'out')!;
   const jobs = Number(arg('jobs', '7'));
   const limit = arg('sets');
   const deliveries = allDeliverySelections()
@@ -137,11 +150,20 @@ async function main(): Promise<void> {
     earnings: MAXED_EARNINGS,
     cteBonus: cteBonusOf(maxedContext()),
     doubleEarnings: true,
+    colleggtibles: currentColleggtibles(),
     sets: results,
   };
-  mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(out, JSON.stringify(file, null, 1) + '\n');
-  console.log(`wrote ${out}: ${results.filter(s => s.te !== null).length} of ${results.length} sets make a one-day build by ${ONE_DAY_TO}`);
+  mkdirSync(out, { recursive: true });
+  const bin = `${out}/${ONE_DAY_FILE.replace(/\.gz$/, '')}`;
+  const packed = packOneDayBuilds(file);
+  // Read back as the Chain Finder will: a table, and the same answers in its header.
+  readTable(packed.buffer);
+  if (JSON.stringify(readOneDayBuilds(packed.buffer)) !== JSON.stringify(file)) throw new Error('the packed file reads back different');
+  writeFileSync(bin, packed);
+  writeFileSync(`${bin}.gz`, gzipSync(packed, { level: 9 }));
+  writeFileSync(bin.replace(/\.bin$/, '.json'), JSON.stringify(file, null, 1) + '\n');
+  console.log(`${results.filter(s => s.te !== null).length} of ${results.length} sets make a one-day build by ${ONE_DAY_TO}`);
+  console.log(`wrote ${bin}.gz: upload it to the table store as ${ONE_DAY_FILE}`);
 }
 
 if (has('worker')) workerMain();
