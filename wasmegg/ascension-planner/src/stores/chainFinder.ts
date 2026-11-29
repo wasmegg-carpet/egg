@@ -18,6 +18,7 @@ import {
   type FindOptions,
   type FoundRoutes,
   type Route,
+  MIN_LEG_SECONDS,
   USEFUL_STOP_MAX,
 } from '@/lib/chainFinder/routeFinder';
 import { chainGaps, type SpaceFilter } from '@/lib/chainFinder/chainSpace';
@@ -744,6 +745,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       start: asked.start,
       final: asked.final,
       maxAscensions: Math.max(...ascensionCounts.value),
+      minLegSeconds: MIN_LEG_SECONDS,
       ...(asked.deadline !== undefined ? { deadline: asked.deadline } : {}),
       ...(delivered ? { startDelivered: [...delivered] } : {}),
       ...(cont ? { cont: { ...cont, delivered: [...cont.delivered] } } : {}),

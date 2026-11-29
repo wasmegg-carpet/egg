@@ -158,7 +158,12 @@ export function readTable(buffer: ArrayBuffer): Table {
  * the player's real TE. `shift` 0 is the table itself.
  */
 export function shiftedLookup(table: Table, shift: number): BuildLookup {
-  if (!(shift > 0)) return table.lookup;
+  const peak = tablePeak(table);
+  if (!(shift > 0)) {
+    const plain: BuildLookup = (te, hour) => table.lookup(te, hour);
+    plain.peak = peak;
+    return plain;
+  }
   const cache = new LruCache<number, BuildParams[] | null>(DECODED_CELLS);
   const lookup: BuildLookup = (te, hour) => {
     const key = te * WEEK_HOURS + hour;
@@ -171,7 +176,21 @@ export function shiftedLookup(table: Table, shift: number): BuildLookup {
     return builds;
   };
   lookup.shift = shift;
+  lookup.peak = peak;
   return lookup;
+}
+
+/**
+ * The full delivery rate a table's builds reach once every research is bought: its header's
+ * (`k3.peak`), else the fastest build in its top row. Delivery only, so the earnings shift leaves it be.
+ */
+export function tablePeak(table: Table): number | undefined {
+  const fromHeader = table.header.k3?.peak;
+  if (fromHeader && fromHeader > 0) return fromHeader;
+  let best = 0;
+  for (let h = 0; h < WEEK_HOURS; h++)
+    for (const b of table.lookup(table.header.to, h) ?? []) if (b.peakELR > best) best = b.peakELR;
+  return best > 0 ? best : undefined;
 }
 
 /**
@@ -186,7 +205,11 @@ export function compositeTable(low: Table, high: Table, split: number, scale: nu
     header: {
       ...low.header,
       to: Math.max(high.header.to, low.header.to),
-      k3: high.header.k3,
+      // The maxed table's, its peak at the player's delivery rate like its rows.
+      k3: high.header.k3 && {
+        ...high.header.k3,
+        ...(high.header.k3.peak ? { peak: high.header.k3.peak * scale } : {}),
+      },
       gearTo: top,
       // The older half's: what the simulator changed since then may be missing from part of the answer.
       builtAt: Date.parse(high.header.builtAt) < Date.parse(low.header.builtAt) ? high.header.builtAt : low.header.builtAt,

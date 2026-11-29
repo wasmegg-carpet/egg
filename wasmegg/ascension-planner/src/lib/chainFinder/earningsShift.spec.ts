@@ -5,7 +5,7 @@ import { MAXED_DELIVERY, maxedLoadoutInputs } from '@/buildTable/maxedAccount';
 import { chainFinderLoadoutFromBackup, deliveryMatchesTable, earningsShift } from './earningsShift';
 import { canonicalDelivered, rebase, tailTo } from './precomputedLeg';
 import { loadSpecTable } from './specTable';
-import { shiftedLookup } from './table';
+import { shiftedLookup, tablePeak } from './table';
 
 const table = await loadSpecTable();
 
@@ -65,8 +65,12 @@ describe('deliveryMatchesTable', () => {
 });
 
 describe('shiftedLookup', () => {
-  it('is the table itself with no shift', () => {
-    expect(shiftedLookup(table, 0)).toBe(table.lookup);
+  it('is the table itself with no shift, carrying its full delivery rate', () => {
+    const lookup = shiftedLookup(table, 0);
+    for (const [te, h] of [[226, 0], [300, 105], [489, 167]]) expect(lookup(te, h)).toBe(table.lookup(te, h));
+    expect(lookup.shift).toBeUndefined();
+    expect(lookup.peak).toBe(tablePeak(table));
+    expect(shiftedLookup(table, 2.34).peak).toBe(tablePeak(table));
   });
 
   it("reads the row the shift lower, rounded down, from the real TE's counts", () => {

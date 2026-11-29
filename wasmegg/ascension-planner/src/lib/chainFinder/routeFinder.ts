@@ -33,8 +33,37 @@ import {
 } from './precomputedLeg';
 
 /** The table as the finder reads it: the builds for a start TE at a Pacific hour of the week.
- *  `shift`: the Clothed TE its rows sit below the TEs asked for (table.ts `shiftedLookup`). */
-export type BuildLookup = ((te: number, hour: number) => BuildParams[] | null) & { shift?: number };
+ *  `shift`: the Clothed TE its rows sit below the TEs asked for (table.ts `shiftedLookup`).
+ *  `peak`: the full delivery rate its builds reach once every research is bought (table.ts
+ *  `tablePeak`), for telling a one-day build (`isOneDayBuild`). */
+export type BuildLookup = ((te: number, hour: number) => BuildParams[] | null) & { shift?: number; peak?: number };
+
+/**
+ * Shortest ascension a route may take, prestige to stop: a week. A prestige that adds a TE or two in
+ * a couple of days is technically an ascension, but not what anyone wants from a plan with more of
+ * them. Continuing the ascension in progress needs no prestige, and a route of one ascension straight
+ * to the target has nothing to compare with, so neither is held to it.
+ */
+export const MIN_LEG_SECONDS = 168 * 3600;
+
+/** A build within this share of the table's full delivery rate has reached it (gear tables joined to
+ *  the maxed one are scaled to the player's rate, which rounds). */
+const PEAK_TOLERANCE = 0.002;
+
+/**
+ * A one-day build: one sale, every research and vehicle bought before that sale ends, at the table's
+ * full delivery rate. `lateBy`: seconds after its table hour the build really starts (inside the sale),
+ * which brings the sale's end that much nearer.
+ */
+export function isOneDayBuild(b: BuildParams, peak: number | undefined, lateBy = 0): boolean {
+  if (!peak || !(peak > 0) || b.sales !== 1) return false;
+  return b.waitStart <= b.saleEnd - lateBy && b.peakELR >= peak * (1 - PEAK_TOLERANCE);
+}
+
+/** Whether an ascension of `seconds` from prestige to stop is shorter than `min` allows. */
+function tooShort(seconds: number, min: number | undefined): boolean {
+  return !!min && seconds < min;
+}
 
 export interface RouteLeg {
   /** TE the ascension starts at, and the stop it ascends at. */
@@ -55,6 +84,8 @@ export interface RouteLeg {
   exactEnd: number;
   /** The first leg only: continuing the ascension in progress instead of prestiging. */
   continued?: boolean;
+  /** A one-day build (`isOneDayBuild`): the whole build done inside one Research Sale, at full rate. */
+  oneDay?: boolean;
   /** Its prestige waited for a blocked date or hour to pass (`FindOptions.avoid`); the eggs laid
    *  meanwhile are counted in its start (`holdArrival`). */
   held?: boolean;
@@ -97,6 +128,9 @@ export interface FindOptions {
   final: number;
   /** Most ascensions to consider. */
   maxAscensions: number;
+  /** Shortest a prestige's ascension may take, prestige to stop (MIN_LEG_SECONDS); none when left out.
+   *  Continuing the ascension in progress, and one ascension straight to `final`, are never held to it. */
+  minLegSeconds?: number;
   /** Also find the highest TE reachable by this unix second. */
   deadline?: number;
   /** Times no prestige may start in (dates to avoid, blocked hours), sorted and merged
@@ -229,6 +263,8 @@ export function priceLeg(
   build: BuildParams;
   from: number;
   startDelivered: number[];
+  /** Seconds after its table hour the build starts (inside the sale), else 0. */
+  lateBy: number;
 } | null {
   const options: { start: number; lateBy: number; builds: BuildParams[]; te: number; eggs: number[] }[] = [];
   const at = prestigeAt(t, avoid);
@@ -256,6 +292,7 @@ export function priceLeg(
         build: tail.build,
         from: o.te,
         startDelivered: o.eggs,
+        lateBy: o.lateBy,
       };
   }
   return best;
@@ -434,7 +471,8 @@ export function legsFrom(
   avoid: Blocked | undefined,
   visit: (offer: LegOffer) => void,
   highest = top,
-  tableSchedule?: CompiledAvailability
+  tableSchedule?: CompiledAvailability,
+  minLegSeconds?: number
 ): void {
   const reach = Math.min(top, highest);
   // Keys hold the leg's start, so a scheduled sweep (which depends on it) caches right too.
@@ -482,6 +520,8 @@ export function legsFrom(
     const { sweep, build, i } = pick;
     const legStart = takeEarly ? item.time : startAt;
     const end = legStart + sweep.seconds[i];
+    // Too short to be worth a prestige, unless it is the whole route.
+    if (tooShort(end - legStart, minLegSeconds) && !(item.stop === undefined && target === top)) continue;
     const endTE = sweep.endTE[i];
     sweep.deliveredInto(i, scratch);
     const leg: RouteLeg = {
@@ -496,6 +536,7 @@ export function legsFrom(
       exactFrom: takeEarly ? exactLate : exactOn,
       exactEnd: exactTE(scratch),
       ...(held && !takeEarly ? { held: true } : {}),
+      ...(isOneDayBuild(build, table.peak, takeEarly ? late!.lateBy : 0) ? { oneDay: true } : {}),
     };
     const farm = farmAfter(build, scratch);
     const settled = settleArrival(endTE, end, scratch.slice(), farm, top, avoid);
@@ -513,7 +554,8 @@ function expandArrivals(
   items: Arrival[],
   cache: SweepCache,
   avoid?: Blocked,
-  tableSchedule?: CompiledAvailability
+  tableSchedule?: CompiledAvailability,
+  minLegSeconds?: number
 ): { candidates: Candidate[]; terminals: Candidate[] } {
   const lists = new Map<number, Candidate[]>();
   const terminals: Candidate[] = [];
@@ -551,7 +593,7 @@ function expandArrivals(
           ...(settled.heldNext ? { heldNext: true } : {}),
         })
       );
-    }, top, tableSchedule);
+    }, top, tableSchedule, minLegSeconds);
   return { candidates: [...lists.keys()].sort((a, b) => a - b).flatMap(te => lists.get(te)!), terminals };
 }
 
@@ -576,6 +618,8 @@ export interface FirstLeg {
   sales: number;
   tier13: boolean;
   held?: boolean;
+  /** A one-day build (`isOneDayBuild`). */
+  oneDay?: boolean;
   /** The farm it leaves laying (`farmAfter`). */
   farm: Farm;
 }
@@ -621,8 +665,11 @@ export function firstLegOptions(table: BuildLookup, o: FindOptions & { cont: Bui
       continued: boolean,
       b: BuildParams,
       from: number,
-      startEggs: number[]
+      startEggs: number[],
+      lateBy = 0
     ) => {
+      // A prestige too short to be worth it, unless it goes straight to the target.
+      if (!continued && tooShort(sw.seconds[i], o.minLegSeconds) && target !== o.final) return;
       const eggs = [0, 0, 0, 0, 0];
       sw.deliveredInto(i, eggs);
       options.push({
@@ -637,13 +684,14 @@ export function firstLegOptions(table: BuildLookup, o: FindOptions & { cont: Bui
         sales: b.sales,
         tier13: b.tier13,
         ...(held && !continued && start === freshAt ? { held: true } : {}),
+        ...(!continued && isOneDayBuild(b, table.peak, lateBy) ? { oneDay: true } : {}),
         farm: farmAfter(b, eggs),
       });
     };
     const onHour = fastest(freshSweeps, fresh, target);
     if (onHour) add(onHour.sweep, onHour.i, freshAt, false, onHour.build, freshTE, freshEggs);
     const now = late ? fastest(lateSweeps, lateFresh, target) : null;
-    if (now) add(now.sweep, now.i, o.start, false, now.build, te, delivered);
+    if (now) add(now.sweep, now.i, o.start, false, now.build, te, delivered, late!.lateBy);
     // The sooner prestige: on the hour, or at once inside the sale.
     const f = options.reduce<FirstLeg | null>((a, x) => (!a || x.end < a.end ? x : a), null);
     const cont = fastest(contSweeps, contBuilds, target);
@@ -733,7 +781,16 @@ export function findRoutes(table: BuildLookup, o: FindOptions): FoundRoutes {
           ...(l.farm ? { farm: l.farm } : {}),
         });
     if (!items.length) break;
-    const { candidates, terminals: ends } = expandArrivals(table, top, keepHighEnds, items, cache, o.avoid, o.tableSchedule);
+    const { candidates, terminals: ends } = expandArrivals(
+      table,
+      top,
+      keepHighEnds,
+      items,
+      cache,
+      o.avoid,
+      o.tableSchedule,
+      o.minLegSeconds
+    );
     for (const c of candidates)
       relax(k + 1, c.te, {
         time: c.time,
@@ -800,6 +857,7 @@ export function firstLeg(f: FirstLeg): RouteLeg {
     exactEnd: exactTE(f.delivered),
     ...(f.continued ? { continued: true } : {}),
     ...(f.held ? { held: true } : {}),
+    ...(f.oneDay ? { oneDay: true } : {}),
   };
 }
 
@@ -904,6 +962,8 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
   // Not held: the farm lays on until the prestige on the next whole hour (`priceLeg`).
   const pr = priceLeg(p.table, te, t, eggs, target, o.avoid, farm, o.tableSchedule);
   if (!pr) return null;
+  // Too short to be worth a prestige, unless the route is this one ascension.
+  if (tooShort(pr.end - pr.start, o.minLegSeconds) && !(i === 0 && target === o.final)) return null;
   const leg: RouteLeg = {
     from: pr.from,
     to: target,
@@ -916,6 +976,7 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
     exactFrom: exactTE(pr.startDelivered),
     exactEnd: exactTE(pr.delivered),
     ...(waited > 0 ? { waited, waitFrom } : held || pr.start > nextHour(t) ? { held: true } : {}),
+    ...(isOneDayBuild(pr.build, p.table.peak, pr.lateBy) ? { oneDay: true } : {}),
   };
   return { t: pr.end, te: pr.endTE, eggs: pr.delivered, farm: farmAfter(pr.build, pr.delivered), leg };
 }
