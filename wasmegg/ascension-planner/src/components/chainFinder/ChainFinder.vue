@@ -30,17 +30,53 @@
       <section>
         <h3 class="text-sm font-bold text-slate-800 mb-2">Target</h3>
         <SegmentedToggle v-model="store.mode" :options="targetModes" class="mb-3" />
-        <label v-if="store.mode === 'te'" class="block text-xs text-slate-600">
-          Reach
-          <input
-            v-model.number="store.targetTE"
-            type="number"
-            :min="store.startTE + 1"
-            :max="MAX_TE"
-            class="input-premium mx-1 w-28 text-sm font-mono-premium font-bold text-slate-900 py-2.5 px-4"
-          />
-          TE as soon as possible
-        </label>
+        <template v-if="store.mode === 'te'">
+          <label class="block text-xs text-slate-600">
+            Reach
+            <input
+              v-model.number="store.targetTE"
+              type="number"
+              :min="store.startTE + 1"
+              :max="MAX_TE"
+              class="input-premium mx-1 w-28 text-sm font-mono-premium font-bold text-slate-900 py-2.5 px-4"
+            />
+            TE as soon as possible
+          </label>
+          <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+            <span class="text-slate-400">Fastest to</span>
+            <button
+              type="button"
+              class="rounded-lg border px-2.5 py-1 font-bold transition-colors"
+              :class="targetChip(store.targetTE === MAX_TE)"
+              @click="store.targetTE = MAX_TE"
+            >
+              {{ MAX_TE }} TE
+            </button>
+            <button
+              v-if="store.oneDay"
+              type="button"
+              class="rounded-lg border px-2.5 py-1 font-bold transition-colors disabled:opacity-40"
+              :class="targetChip(store.targetTE === store.oneDay.te)"
+              :disabled="store.oneDay.te <= store.startTE"
+              :title="
+                store.oneDay.te <= store.startTE
+                  ? `You're past it: from ${store.oneDay.te} TE every prestige as the sale starts is a one-day build.`
+                  : ''
+              "
+              @click="store.targetTE = store.oneDay.te"
+            >
+              ⚡ 1-day build ({{ store.oneDay.te }} TE)
+            </button>
+          </div>
+          <p v-if="store.oneDay && store.targetTE === store.oneDay.te" class="mt-2 text-[11px] text-slate-500">
+            A one-day build: from {{ store.oneDay.te }} TE, a prestige as the Research Sale starts (Friday 9:00 AM
+            Pacific) buys every research and vehicle before the sale ends, so the ascension runs at full delivery rate
+            from the next day. {{ store.oneDay.base }} TE on perfect earnings artifacts<template
+              v-if="store.oneDay.shift > 0"
+              >, plus {{ store.oneDay.shift.toFixed(2) }} Clothed TE for yours</template
+            ><template v-if="store.oneDay.source === 'table'">, read from the loaded table</template>.
+          </p>
+        </template>
         <div v-else class="text-xs text-slate-600 space-y-2">
           <div>The highest TE by</div>
           <div class="flex flex-col md:flex-row md:flex-wrap md:items-center gap-2">
@@ -72,7 +108,8 @@
               <RefreshBackupButton />
             </div>
             <div class="mt-0.5 text-[11px] text-indigo-700/80">
-              On {{ VIRTUE_EGG_NAMES[store.current.egg] }}<template v-if="store.current.buildStep"
+              On {{ VIRTUE_EGG_NAMES[store.current.egg]
+              }}<template v-if="store.current.buildStep"
                 >, part-way through the build: continuing finishes it from {{ store.current.buildStep }}</template
               >.
               <template v-if="store.current.pendingTE > store.current.pendingAtBackup">
@@ -161,7 +198,9 @@
       >
         {{ store.status === 'running' ? 'Searching…' : 'Find routes' }}
       </button>
-      <span v-if="store.simulatingBuild" class="text-xs text-slate-500">Simulating the rest of your current build…</span>
+      <span v-if="store.simulatingBuild" class="text-xs text-slate-500"
+        >Simulating the rest of your current build…</span
+      >
       <span v-else-if="store.status === 'running' && store.progress" class="text-xs text-slate-500">
         {{ store.progress.stage === 'waits' ? 'Finding prestiges worth waiting for…' : 'Finding routes…' }}
       </span>
@@ -319,6 +358,12 @@ const showTime = (unix: number) =>
     minute: '2-digit',
     timeZone: store.timezone,
   });
+
+/** A target shortcut's look: picked, or not. */
+const targetChip = (picked: boolean) =>
+  picked
+    ? 'border-emerald-600 bg-emerald-600 text-white'
+    : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:text-emerald-700';
 
 const targetModes: { id: ChainFinderTargetMode; label: string }[] = [
   { id: 'te', label: 'Target TE' },

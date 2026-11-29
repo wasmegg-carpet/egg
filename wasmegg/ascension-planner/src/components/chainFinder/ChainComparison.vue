@@ -17,7 +17,9 @@
 
     <div class="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4">
       <div class="text-[10px] font-black uppercase tracking-widest text-indigo-700">Your plan</div>
-      <div class="mt-1 text-lg font-black text-slate-900">{{ chainText(comparison.route) }}</div>
+      <div class="mt-1 text-lg font-black text-slate-900">
+        <RouteChain :head="head(comparison.route)" :route="comparison.route" />
+      </div>
       <div class="text-xs text-slate-600">
         Reaches {{ lastTE(comparison.route) }} on <span class="font-bold">{{ show(comparison.route.end) }}</span> ·
         {{ days(comparison.route.seconds) }}
@@ -160,7 +162,8 @@
             <span class="text-[11px] text-slate-400">{{ open.has(idx) ? '⌄' : '›' }}</span>
             <span class="text-sm font-bold text-slate-800">
               <template v-for="(te, i) in chainParts(c)" :key="i"
-                ><template v-if="i"> → </template
+                ><span v-if="te.oneDay" class="font-black text-violet-600" title="A one-day build"> ⚡→ </span
+                ><template v-else-if="i"> → </template
                 ><span :class="te.changed ? 'rounded bg-amber-100 px-1 text-amber-800' : ''">{{
                   te.te
                 }}</span></template
@@ -257,6 +260,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
+import RouteChain from './RouteChain.vue';
 import { lastTE, type Route, type RouteLeg } from '@/lib/chainFinder/routeFinder';
 import { comparePlans, deltaDays, speedStory, type PlanComparison } from '@/lib/chainFinder/chainComparison';
 import { chainGaps } from '@/lib/chainFinder/chainSpace';
@@ -331,17 +335,16 @@ const deltaClass = (d: number) =>
 
 /** The chain as TEs, as the answer writes it (from the TE claimed with an ascension in progress), each
  *  stop marked when it differs from your plan's. */
-function chainParts(c: PlanComparison): { te: number; changed: boolean }[] {
+function chainParts(c: PlanComparison): { te: number; changed: boolean; oneDay?: boolean }[] {
   return [
     ...head(c.route).map(te => ({ te, changed: false })),
-    ...c.route.chain.map((te, i) => ({ te, changed: c.changedStops.has(i) })),
+    ...c.route.chain.map((te, i) => ({ te, changed: c.changedStops.has(i), oneDay: c.route.legs[i]?.oneDay === true })),
   ];
 }
 function head(r: Route): number[] {
   const ip = props.answer.inProgress;
   return ip ? [ip.claimedTE, ...(endsInProgress(r) ? [r.legs[0].from] : [])] : [props.answer.startTE];
 }
-const chainText = (r: Route) => [...head(r), ...r.chain].join(' → ');
 const legBuild = (l: RouteLeg) =>
   l.continued
     ? props.answer.inProgress?.buildStep && l.sales > 0

@@ -40,6 +40,7 @@ import { backupGearContext, gearChanges, gearStamp, gearTableNames, tableName } 
 import { instantDeliveryScale } from '@/lib/chainFinder/deliveryScale';
 import { colleggtibleChanges as colleggtibleChangesSince } from '@/lib/chainFinder/colleggtibleChanges';
 import { simChangesSince } from '@/lib/chainFinder/simChanges';
+import { fetchOneDayBuilds, oneDaySetFor, oneDayTarget, type OneDayBuilds } from '@/lib/chainFinder/oneDayBuilds';
 import { getArtifact, getOptimalEarningsSet } from '@/lib/artifacts';
 import { readCurrentAscension, type CurrentAscension } from '@/lib/chainFinder/currentAscension';
 import type { BuildStep } from '@/auto/buildStep';
@@ -81,6 +82,18 @@ export const DEFAULT_TABLE_URL = `${TABLE_STORE}/tables/table.bin`;
 /** Where gear tables end and the maxed table takes over: from there it is exact for any gear on the
  *  board (AutoAutoAP's GEAR_TABLE_TO). */
 export const GEAR_TABLE_TO = 340;
+
+/**
+ * The TE a player reaches a one-day build at (lib/chainFinder/oneDayBuilds.ts): `te` with their
+ * earnings artifacts, `base` the TE on perfect ones, and where it came from: the store's simulated
+ * answer for their delivery set ('file'), or the loaded table's Friday 9:00 column ('table').
+ */
+export interface OneDayGoal {
+  te: number;
+  base: number;
+  shift: number;
+  source: 'file' | 'table';
+}
 
 /** The next July 14th, 9:00 AM in Los Angeles, as a unix second. */
 export function defaultDeadline(now = Date.now() / 1000): number {
@@ -251,6 +264,12 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
   );
 
   const header = shallowRef<TableHeader | null>(null);
+  /** The loaded table's lowest one-day row (worker `oneDayRow`), on its own earnings artifacts. */
+  const tableOneDayRow = ref<number | null>(null);
+  /** The store's one-day TEs for every delivery set, fetched as the page loads; null until (or unless)
+   *  it is there. */
+  const oneDayFile = shallowRef<OneDayBuilds | null>(null);
+  fetchOneDayBuilds().then(f => (oneDayFile.value = f));
   /** What's missing or unexpected in the loaded table's header (buildTable/header.ts). */
   const headerWarnings = computed(() =>
     header.value
@@ -350,6 +369,22 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
   const deliveryMatches = computed(() => !header.value || deliveryMatchesTable(loadout.value, header.value));
   /** The earnings artifacts were changed since the shown answer. */
   const artifactsChanged = computed(() => !!answer.value && answer.value.earningsShift !== earningsShift.value);
+  /**
+   * The player's one-day build TE for `loadout` (its delivery set and earnings artifacts): the store's
+   * answer for that exact delivery set, its shortfall from the perfect earnings set added; else the
+   * loaded table's own, read the same way it is searched. Null when neither has one.
+   */
+  const oneDay = computed<OneDayGoal | null>(() => {
+    const file = oneDayFile.value;
+    const set = file ? oneDaySetFor(file, loadoutDelivery.value) : null;
+    if (file && set?.te != null) {
+      const shift = earningsShiftOf(loadout.value, { cteBonus: file.cteBonus });
+      return { te: oneDayTarget(set.te, shift, MAX_TE), base: set.te, shift, source: 'file' };
+    }
+    const row = tableOneDayRow.value;
+    if (row === null || !header.value) return null;
+    return { te: oneDayTarget(row, earningsShift.value, MAX_TE), base: row, shift: earningsShift.value, source: 'table' };
+  });
   /** The table row a start TE reads: lower by the earnings shift, rounded down (table.ts
    *  `shiftedLookup`). */
   const rowFor = (te: number) => Math.floor(te - earningsShift.value);
@@ -397,6 +432,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
         pending.delete(requestId);
         if (r.type === 'loaded') {
           header.value = r.header;
+          tableOneDayRow.value = r.oneDayRow;
           tableSource.value = source;
           tableStatus.value = 'ready';
           // What the answer is priced with, in the console as well as under the table's name.
@@ -964,6 +1000,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     saveTE,
     startTE,
     earningsShift,
+    oneDay,
     loadout,
     defaultLoadout,
     deliveryMatches,

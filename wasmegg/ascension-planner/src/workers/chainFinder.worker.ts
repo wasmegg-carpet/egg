@@ -20,7 +20,8 @@ import {
   type ChainSpace,
   type LegHours,
 } from '@/lib/chainFinder/chainSpace';
-import { compositeTable, readTable, shiftedLookup, type Table } from '@/lib/chainFinder/table';
+import { compositeTable, readTable, shiftedLookup, tablePeak, type Table } from '@/lib/chainFinder/table';
+import { oneDayRow } from '@/lib/chainFinder/oneDayBuilds';
 import { gunzipBytes } from 'lib/planners/utils/gzip';
 import type { ChainFinderRequest, ChainFinderResponse } from './chainFinder.protocol';
 
@@ -90,7 +91,13 @@ ctx.onmessage = async (event: MessageEvent<ChainFinderRequest>) => {
       space = null;
       shifted = null;
       legHours = null;
-      post({ type: 'loaded', requestId: msg.requestId, header: table.header });
+      const t = table;
+      post({
+        type: 'loaded',
+        requestId: msg.requestId,
+        header: t.header,
+        oneDayRow: oneDayRow((te, h) => t.lookup(te, h), t.header.from, t.header.to, tablePeak(t)),
+      });
       return;
     }
     if (!table) throw new Error('no table loaded');

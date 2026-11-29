@@ -178,3 +178,24 @@ Proposed experiments, not yet run (~20–30 min):
 1. Build cells with a T4E-cube earnings set; compare durations to the CTE-shifted maxed row (via the earnings knob).
 2. Confirm C1–R1 is identical for maxed vs downgraded delivery sets.
 3. For one T4E delivery downgrade, find from which TE builds match maxed except peakELR.
+
+## One-day builds (2026-11-28)
+
+- A one-day build: a fresh ascension prestiged as the Research Sale starts (Friday 9:00 PT = hour 105) whose
+  single-sale build buys everything before the sale ends, so it runs at the delivery set's full rate (its k3
+  `peak`) from the next day (`isOneDayBuild` in `lib/chainFinder/routeFinder.ts`, 0.2% tolerance on the rate).
+- `scripts/oneDayBuilds.ts` halves 50–489 for the lowest such TE on maxed earnings, for every Table Builder
+  delivery set (80), and checks the 3 TEs above it pass. ~17 s a set, ~6 min on 7 workers. Refuses a `-dirty` stamp.
+
+```
+pnpm table:build
+node dist-scripts/oneDayBuilds.js --out out/one-day-builds.json     # upload as tables/one-day-builds.json
+```
+
+- First run at `6602e1e5`: 301–336 TE, maxed set 319. Weaker delivery sets often need *less*: their full rate is
+  shipping-capped lower, so fewer research levels reach it.
+- Chain Finder fetches the file on page load (`lib/chainFinder/oneDayBuilds.ts`), adds the player's earnings
+  shortfall in Clothed TE against the file's `cteBonus`, and offers it as a "1-day build" target. Without the file,
+  or for a set it lacks, it reads the loaded table's Friday 9:00 column instead (the worker's `oneDayRow`).
+- Every Chain Finder prestige now has to last at least a week (`MIN_LEG_SECONDS`), except continuing the
+  ascension in progress and one ascension straight to the target.

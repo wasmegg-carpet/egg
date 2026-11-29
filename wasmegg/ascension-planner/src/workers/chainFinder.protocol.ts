@@ -37,7 +37,9 @@ export type ChainFinderRequest =
   | { kind: 'filter'; requestId: number; filter: SpaceFilter; show: number };
 
 export type ChainFinderResponse =
-  | { type: 'loaded'; requestId: number; header: TableHeader }
+  /** `oneDayRow`: the table's lowest start TE that makes a one-day build from Friday 9:00 Pacific, on
+   *  its own earnings artifacts (lib/chainFinder/oneDayBuilds.ts `oneDayRow`); null when none does. */
+  | { type: 'loaded'; requestId: number; header: TableHeader; oneDayRow: number | null }
   /** `stage` 'waits': the routes found, their prestiges' waits being worked out (`waitForEggs`).
    *  'bound': the table's quickest legs being worked out (once per table); 'chains': chains found so
    *  far (`done`, no `of`). */

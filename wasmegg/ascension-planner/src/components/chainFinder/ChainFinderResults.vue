@@ -69,14 +69,14 @@
           <span class="text-lg font-black" :class="spareClass(lead)">{{ days(spare(lead)) }} to spare</span>
           <span v-if="tight(lead)" class="text-[10px] font-black uppercase tracking-widest text-amber-700 bg-amber-100 px-2 py-0.5 rounded-md">tight</span>
         </div>
-        <div class="mt-1 text-sm font-bold text-slate-800">{{ chainText(lead) }}</div>
+        <div class="mt-1 text-sm font-bold text-slate-800"><RouteChain :head="chainHead(lead)" :route="lead" /></div>
         <div class="text-xs text-slate-600">
           Reached {{ show(lead.end) }} · {{ count(lead) }} ascension{{ count(lead) === 1 ? '' : 's' }}
         </div>
       </template>
       <template v-else>
         <div class="text-[10px] font-black uppercase tracking-widest text-emerald-700">Fastest route</div>
-        <div class="mt-1 text-lg font-black text-slate-900">{{ chainText(lead) }}</div>
+        <div class="mt-1 text-lg font-black text-slate-900"><RouteChain :head="chainHead(lead)" :route="lead" /></div>
         <div class="text-xs text-slate-600">
           Reaches {{ answer.final }} on <span class="font-bold">{{ show(lead.end) }}</span> · {{ days(lead.seconds) }} ·
           {{ count(lead) }} ascension{{ count(lead) === 1 ? '' : 's' }}
@@ -125,7 +125,7 @@
               </td>
               <td class="py-2 pr-2 text-slate-600">{{ route === lead ? 'fastest' : `+${days(route.end - lead!.end)}` }}</td>
             </template>
-            <td class="py-2 text-slate-800">{{ chainText(route) }}</td>
+            <td class="py-2 text-slate-800"><RouteChain :head="chainHead(route)" :route="route" /></td>
           </tr>
           <tr v-if="open.has(k)">
             <td colspan="4" class="pb-3">
@@ -152,8 +152,12 @@
                         >· continue your current ascension{{ continuedBuild(leg) }} to {{ show(legEnd(route, i)) }}</template
                       >
                       <template v-else>
-                        · {{ leg.sales }}-sale{{ leg.tier13 ? ' + T13' : '' }} · {{ show(leg.start) }} to
-                        {{ show(legEnd(route, i)) }}
+                        · {{ leg.sales }}-sale{{ leg.tier13 ? ' + T13' : '' }}<span
+                          v-if="leg.oneDay"
+                          class="font-bold text-violet-600"
+                          > · ⚡ one-day build</span
+                        >
+                        · {{ show(leg.start) }} to {{ show(legEnd(route, i)) }}
                       </template>
                     </span>
                     <span v-if="route.legs[i + 1]?.waited" class="block">
@@ -197,12 +201,18 @@
         </template>
       </tbody>
     </table>
+    <p v-if="anyOneDay" class="mt-2 text-[11px] text-slate-500">
+      <span class="font-black text-violet-600">⚡→</span> a one-day build: prestiged in the Research Sale with enough
+      TE to buy every research and vehicle before it ends, so that ascension runs at full delivery rate from the next
+      day.
+    </p>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, reactive } from 'vue';
+import RouteChain from './RouteChain.vue';
 import { describeSchedule } from '@/lib/availability/describe';
 import type { AvailabilitySchedule } from '@/lib/availability/schedule';
 import { lastTE, type Route, type RouteLeg } from '@/lib/chainFinder/routeFinder';
@@ -299,11 +309,15 @@ function firstStepText(r: Route): string {
  * stop when continuing (201 → 225 → 250), or through the TE that prestiging now claims (201 → 207 →
  * 225 → 250). Otherwise from the start TE.
  */
-function chainText(r: Route): string {
+function chainHead(r: Route): number[] {
   const ip = props.answer.inProgress;
-  const head = ip ? [ip.claimedTE, ...(endsInProgress(r) ? [r.legs[0].from] : [])] : [props.answer.startTE];
-  return [...head, ...r.chain].join(' → ');
+  return ip ? [ip.claimedTE, ...(endsInProgress(r) ? [r.legs[0].from] : [])] : [props.answer.startTE];
 }
+function chainText(r: Route): string {
+  return [...chainHead(r), ...r.chain].join(' → ');
+}
+/** Some route shown has a one-day build: the ⚡ needs its key. */
+const anyOneDay = computed(() => rows.value.some(({ route }) => route.legs.some(l => l.oneDay)));
 const days = (seconds: number) => `${(seconds / 86400).toFixed(2)} days`;
 const shortDays = (seconds: number) => `${(seconds / 86400).toFixed(2)}d`;
 /** When a leg's farm is done: its stop reached, or, when the next prestige waits for eggs, that
