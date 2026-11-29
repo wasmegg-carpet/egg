@@ -28,8 +28,8 @@ export const ONE_DAY_TO = 489;
 /** Friday 9:00 Pacific as an hour of the table's week (0 = Monday 00:00): the sale's first hour. */
 export const SALE_START_HOUR = 4 * 24 + 9;
 
-/** The file's name in the table store (a `table-` name, which the store serves). */
-export const ONE_DAY_FILE = 'table-one-day-builds.bin.gz';
+/** The file's name in the table store (a `table-<name>-te<from>-<to>` name, one the store serves). */
+export const ONE_DAY_FILE = 'table-one-day-builds-te0-0.bin.gz';
 
 /** One delivery set's answer. */
 export interface OneDayBuildSet {

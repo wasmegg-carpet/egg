@@ -87,8 +87,8 @@ describe('one-day builds', () => {
       expect(b.sales).toBeLessThan(16);
       expect(b.saleEnd).toBeGreaterThanOrEqual(b.waitStart);
       expect(b.peakELR).toBeGreaterThan(0);
-      // A `table-` name ending in .bin.gz: one the store serves.
-      expect(ONE_DAY_FILE).toMatch(/^table-.+\.bin\.gz$/);
+      // The store serves (and accepts) a `table-` name only as table-<name>-te<from>-<to>.bin.gz.
+      expect(ONE_DAY_FILE).toMatch(/^table-[A-Za-z0-9_.-]+-te\d+-\d+\.bin\.gz$/);
     });
 
     it('finds no answers in an ordinary table', () => {

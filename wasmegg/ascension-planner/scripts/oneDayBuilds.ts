@@ -8,7 +8,7 @@
  *   pnpm table:build
  *   node dist-scripts/oneDayBuilds.js [--out out] [--jobs 7] [--sets 3]
  *
- * Writes OUT/table-one-day-builds.bin and .bin.gz (the answers packed as a placeholder table,
+ * Writes OUT/table-one-day-builds-te0-0.bin and .bin.gz (the answers packed as a placeholder table,
  * buildTable/oneDayPack.ts, since the table store takes only table files) and a .json copy to read.
  * Upload the .bin.gz on the table store's page as it is named. A player with weaker earnings artifacts
  * needs their Clothed TE shortfall more (the Chain Finder adds it, as it reads the table). Rebuild and

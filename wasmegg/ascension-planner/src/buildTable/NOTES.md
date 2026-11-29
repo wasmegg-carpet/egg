@@ -189,12 +189,15 @@ Proposed experiments, not yet run (~20–30 min):
 
 ```
 pnpm table:build
-node dist-scripts/oneDayBuilds.js          # out/table-one-day-builds.bin.gz: upload it on the store's page
+node dist-scripts/oneDayBuilds.js          # out/table-one-day-builds-te0-0.bin.gz: upload it on the store's page
 ```
 
 - The table store takes only table files under table names, so the answers are packed into the header
-  (`oneDayBuilds`) of a one-row placeholder table, `table-one-day-builds.bin.gz` (`buildTable/oneDayPack.ts`).
+  (`oneDayBuilds`) of a one-row placeholder table, `table-one-day-builds-te0-0.bin.gz` (`buildTable/oneDayPack.ts`).
   No delivery set, no `deliveryKey`, TE 0–0: no catalog lookup picks it as a table.
+- **Upload it under its name, typed before picking the file.** With the name box empty, the store's upload page
+  (and `POST /upload` without `?name=`) names a file with no `deliveryKey` `maxed.bin.gz`, which would replace the
+  maxed table. The store also serves `table-` names only as `table-<name>-te<from>-<to>.bin.gz`, hence `-te0-0`.
 - It is stamped like a table (`simChange`, `colleggtibles`). A new or retuned customegg changes the answers
   without any simulator change, so rebuild and upload after either; until then the Chain Finder ignores the
   file (`oneDayStale`) and reads the loaded table instead.
