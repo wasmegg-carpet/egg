@@ -1,6 +1,6 @@
 /**
  * Local weeks and days as unix spans, daylight saving included. Moved from
- * `lib/instantSearch/blockedTime.ts` (which re-exports these) so the availability schedule and Chain
+ * `lib/chainFinder/blockedTime.ts` (which re-exports these) so the availability schedule and Chain
  * Finder lay out hours the same way.
  */
 import { getLocalTimestampInTimezone, getTimezoneOffsetAt } from 'lib/planners/events';

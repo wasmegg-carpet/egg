@@ -73,7 +73,7 @@ reuses its class's seed when no sale/boost start or end falls within **seed pref
 ## Start TEs below 120 (2026-11-13)
 
 - The Table Builder takes a lowest start TE of 50–120 (default 120), and can extend a table already built (the
-  store's for the picks, or a file) instead of rebuilding it: `src/lib/chainFinder/extendTable.ts`. Only a table
+  store's for the picks, or a file) instead of rebuilding it: `src/lib/tableBuilder/extendTable.ts`. Only a table
   with the same delivery set, silo setting, doubler, earnings, stones and reference week, and no `SIM_CHANGES` or
   colleggtible changes since it was built, can be extended; anything else is rebuilt from scratch.
 - **Prefix reuse does not hold below 120.** `--verify` on maxed gear: 0 differing cells at TE 110, 1 at 90 (hour 97,
@@ -92,8 +92,8 @@ reuses its class's seed when no sale/boost start or end falls within **seed pref
   below top down) so a cancel still saves a run joined to it.
 - Chain Finder needs no table above `USEFUL_STOP_MAX` (360): stops above it are never taken, and the last ascension
   runs from the top row to any target (`tailTo`). A shorter table still finds routes to 490, just without the stops
-  above its top; `rangeWarnings` in `stores/instantSearch.ts` says so.
-- So the Table Builder's default highest start TE is 360 (`CHAIN_FINDER_DEFAULT_TOP` = `USEFUL_STOP_MAX`). Rows above
+  above its top; `rangeWarnings` in `stores/chainFinder.ts` says so.
+- So the Table Builder's default highest start TE is 360 (`TABLE_BUILDER_DEFAULT_TOP` = `USEFUL_STOP_MAX`). Rows above
   it only serve routes that *start* above 360, and per the user no player can pass 360 TE before mid-July 2027. The
   CLI's own default range is unchanged.
 

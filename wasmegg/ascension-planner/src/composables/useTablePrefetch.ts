@@ -1,5 +1,5 @@
 /**
- * The Chain Finder's tables fetched in the background (lib/instantSearch/tablePrefetch.ts): once a
+ * The Chain Finder's tables fetched in the background (lib/chainFinder/tablePrefetch.ts): once a
  * save is loaded and the page is idle, the files that player's Chain Finder will read, so the answer
  * is ready when they open the tab. Once per save and gear stamp in a session; silent on failure.
  *
@@ -8,14 +8,14 @@
  * keeps it) and its header read, before the gear names are worked out.
  */
 import { watch } from 'vue';
-import { useInstantSearchStore } from '@/stores/instantSearch';
+import { useChainFinderStore } from '@/stores/chainFinder';
 import { useInitialStateStore } from '@/stores/initialState';
-import { fetchCatalog, maxedTable, TABLE_STORE } from '@/lib/instantSearch/tableCatalog';
-import { fetchTableBytes } from '@/lib/instantSearch/tableFetch';
-import { readTable } from '@/lib/instantSearch/table';
-import { backupGearContext, gearStamp, gearTableNames, tableName } from '@/lib/instantSearch/tableGear';
+import { fetchCatalog, maxedTable, TABLE_STORE } from '@/lib/chainFinder/tableCatalog';
+import { fetchTableBytes } from '@/lib/chainFinder/tableFetch';
+import { readTable } from '@/lib/chainFinder/table';
+import { backupGearContext, gearStamp, gearTableNames, tableName } from '@/lib/chainFinder/tableGear';
 import { getOptimalEarningsSet } from '@/lib/artifacts';
-import { prefetchAllowed, prefetchFiles, prefetchPlan } from '@/lib/instantSearch/tablePrefetch';
+import { prefetchAllowed, prefetchFiles, prefetchPlan } from '@/lib/chainFinder/tablePrefetch';
 
 const DONE_KEY = 'egg-table-prefetch';
 
@@ -36,7 +36,7 @@ function markDone(key: string): void {
 
 export function useTablePrefetch(): void {
   if (typeof window === 'undefined' || !prefetchAllowed()) return;
-  const chainFinder = useInstantSearchStore();
+  const chainFinder = useChainFinderStore();
   const initial = useInitialStateStore();
   const base = `${TABLE_STORE}/tables/`;
   let busy = false;

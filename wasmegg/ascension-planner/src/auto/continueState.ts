@@ -2,7 +2,7 @@
  * The engine state "Continue Current" runs from: the farm in the save as it is (its egg, habs,
  * vehicles, research, silos and population), wearing the save's own artifact loadout, on top of the
  * base state's permanent progress and egg counts. Shared by the auto planner's first ascension
- * (useAscensionGenerator.ts) and Chain Finder's current ascension (lib/instantSearch/currentAscension.ts).
+ * (useAscensionGenerator.ts) and Chain Finder's current ascension (lib/chainFinder/currentAscension.ts).
  */
 import { getArtifactLoadoutFromBackup, activeSlots } from '@/lib/artifacts';
 import type { EngineState } from '@/engine/types';

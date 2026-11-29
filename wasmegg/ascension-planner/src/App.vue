@@ -558,13 +558,12 @@ import AutoPlanImportDialog from '@/components/AutoPlanImportDialog.vue';
 import { useAutoPlanImport } from '@/composables/useAutoPlanImport';
 import PlanSelectionDialog from 'ui/components/planners/PlanSelectionDialog.vue';
 import AutomaticPlanner from '@/components/auto/AutomaticPlanner.vue';
-// The Table Builder lives in components/chainFinder/ and the Chain Finder in components/instantSearch/
-// (their names before the tabs were renamed).
-import TableBuilder from '@/components/chainFinder/ChainFinder.vue';
-import ChainFinder from '@/components/instantSearch/InstantSearch.vue';
-import { useInstantSearchStore } from '@/stores/instantSearch';
+// The Table Builder lives in components/tableBuilder/ and the Chain Finder in components/chainFinder/.
+import TableBuilder from '@/components/tableBuilder/TableBuilder.vue';
+import ChainFinder from '@/components/chainFinder/ChainFinder.vue';
+import { useChainFinderStore } from '@/stores/chainFinder';
 import { useAutoPlannerStore } from '@/stores/autoPlanner';
-import { readHandoff, searchWithoutHandoff } from '@/lib/instantSearch/autoPlannerHandoff';
+import { readHandoff, searchWithoutHandoff } from '@/lib/chainFinder/autoPlannerHandoff';
 import { hashID, saveMetadata, loadMetadata } from '@/lib/storage/db';
 import { useEventWaits } from 'lib/planners/composables/usePlannerEventWaits';
 import EventEdgeWaitCard from 'ui/components/planners/actions/EventEdgeWaitCard.vue';
@@ -626,7 +625,7 @@ const planStore = usePlanStore();
 const fuelTankStore = useFuelTankStore();
 const truthEggsStore = useTruthEggsStore();
 const eventsStore = useEventsStore();
-const chainFinderStore = useInstantSearchStore();
+const chainFinderStore = useChainFinderStore();
 const autoPlannerStore = useAutoPlannerStore();
 
 const notesStore = useNotesStore();

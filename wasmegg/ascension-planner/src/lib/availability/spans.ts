@@ -1,6 +1,6 @@
 /**
  * Blocked spans: sorted, merged `[start, end)` unix-second ranges. Shared by the availability schedule
- * (`schedule.ts`) and Chain Finder's prestige filters (`lib/instantSearch/routeFinder.ts` re-exports these).
+ * (`schedule.ts`) and Chain Finder's prestige filters (`lib/chainFinder/routeFinder.ts` re-exports these).
  */
 
 /** [start, end) unix-second spans, sorted, none touching another. */

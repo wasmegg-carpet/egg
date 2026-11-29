@@ -1,7 +1,7 @@
 /**
  * The commit a table is built from, e.g. `2da01de4` (AutoAutoAP compares it with its own
  * `SIM_VERSION`), with `-dirty` when simulator code is uncommitted. Used by scripts/buildTable.ts
- * at run time and by vite.config.ts at build time (the Chain Finder's in-browser builds).
+ * at run time and by vite.config.ts at build time (the Table Builder's in-browser builds).
  * Run from the ascension-planner workspace directory.
  */
 import { execSync } from 'node:child_process';

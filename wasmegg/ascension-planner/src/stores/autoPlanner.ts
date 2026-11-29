@@ -3,7 +3,7 @@ import { ref } from 'vue';
 import type { AscensionSummary } from '@/auto/types';
 import type { Action } from '@/types/actions/meta';
 import type { AutoLoadoutInputs } from '@/auto/loadout/types';
-import type { ChainHandoff } from '@/lib/instantSearch/autoPlannerHandoff';
+import type { ChainHandoff } from '@/lib/chainFinder/autoPlannerHandoff';
 import type { VirtueEgg } from '@/types';
 
 export type SaleCount = 1 | 2 | 3;

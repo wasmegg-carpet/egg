@@ -6,7 +6,7 @@
 import { computed, reactive, watch } from 'vue';
 import type { CustomTableEntry } from 'lib/cloud/library';
 import { useCloudLibrary } from 'lib/planners/composables/useCloudLibrary';
-import { useInstantSearchStore } from '@/stores/instantSearch';
+import { useChainFinderStore } from '@/stores/chainFinder';
 
 const PREF_KEY = 'chainFinderUseCustomTable';
 
@@ -54,7 +54,7 @@ const forWorker = (bytes: Uint8Array) => bytes.slice().buffer;
 
 export function useCustomTable() {
   const cloud = useCloudLibrary();
-  const store = useInstantSearchStore();
+  const store = useChainFinderStore();
 
   const entry = computed(() => cloud.state.customTable);
   const usingCustom = computed(() => !!entry.value && store.tableSource === customLabel(entry.value));

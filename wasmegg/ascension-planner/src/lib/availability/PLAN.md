@@ -13,7 +13,7 @@ The player says when they are willing to act, and the planners respect it.
   - **Unavailable**: nothing. Asleep, at work, on a plane.
 - **Dates**: specific days with their own level (a vacation day, a wedding).
 
-Consumers, in order: Auto Ascension Planner (AAP) first, then Chain Finder (instant search) and Table Builder.
+Consumers, in order: Auto Ascension Planner (AAP) first, then Chain Finder and Table Builder.
 Everything below is built so the last two can use it without a rewrite.
 
 ## 2. What already exists (to reuse, not duplicate)
@@ -22,11 +22,11 @@ Chain Finder already has an on/off version of this:
 
 | Piece | Where | What it does today |
 |---|---|---|
-| `blockedHours: number[]`, `avoidDates: string[]`, `timezone` | `stores/instantSearch.ts` | "no prestige may start" filters |
-| `hoursBlocked`, `avoidBlocked`, `localTime` (DST-correct) | `lib/instantSearch/blockedTime.ts` | weekly hours / dates → merged unix spans |
-| `Blocked`, `mergeBlocked`, `nextAllowed` | `lib/instantSearch/routeFinder.ts` | span list + "next free moment" |
+| `blockedHours: number[]`, `avoidDates: string[]`, `timezone` | `stores/chainFinder.ts` | "no prestige may start" filters |
+| `hoursBlocked`, `avoidBlocked`, `localTime` (DST-correct) | `lib/chainFinder/blockedTime.ts` | weekly hours / dates → merged unix spans |
+| `Blocked`, `mergeBlocked`, `nextAllowed` | `lib/chainFinder/routeFinder.ts` | span list + "next free moment" |
 | `holdArrival` / `prestigeAt` | `routeFinder.ts` | a held prestige keeps laying eggs meanwhile |
-| `BlockedHoursPicker.vue`, `AvoidDatesPicker.vue` | `components/instantSearch/` | paintable 7×24 grid, date list |
+| `BlockedHoursPicker.vue`, `AvoidDatesPicker.vue` | `components/chainFinder/` | paintable 7×24 grid, date list |
 
 The new feature generalizes this to three levels and several action classes. Chain Finder's current behavior
 becomes one special case (see §7.1).
@@ -188,7 +188,7 @@ available)".
 
 ## 6. UI (shared components, AAP first)
 
-- **`AvailabilityEditor.vue`** in `components/availability/` (not under `auto/` or `instantSearch/`):
+- **`AvailabilityEditor.vue`** in `components/availability/` (not under `auto/` or `chainFinder/`):
   - A three-state paint grid: a brush picker (Available / Shifts only / Unavailable), drag to paint.
     Generalizes `BlockedHoursPicker.vue`'s grid and pointer painting.
   - Presets: "Sleep 22:00–06:00", "Work weekdays 9–5", "Clear".
@@ -352,11 +352,11 @@ gets a choice that's written down here, and the run continues.
 | Phase | Work | Gate |
 |---|---|---|
 | 0 | Commit this doc on the new branch | — |
-| 1 | `src/lib/availability/`: types, compile to spans, queries; move `blockedTime.ts` helpers in (instant search re-imports them) | Specs: DST both ways, date over weekly hour (stricter wins), horizon extension, week wrap |
+| 1 | `src/lib/availability/`: types, compile to spans, queries; move `blockedTime.ts` helpers in (the Chain Finder re-imports them) | Specs: DST both ways, date over weekly hour (stricter wins), horizon extension, week wrap |
 | 2 | **Golden spec first**: run `runAscension` / chains on 4–6 scenarios (standard test account, start hours with and without sale/boost) and snapshot the action lists. Then the action groups, `classOf(action, phase)`, `wait_for_availability` end to end | Golden spec passes unchanged |
 | 3 | Simulator rules §5.1–5.6 behind `context.availability` | Golden spec unchanged; new scenario specs (§8 list) pass |
 | 4 | Shared store + `AvailabilityEditor`, AAP inputs, `wait_for_availability` rows, "Plan adjusted N times", export/import carry the schedule | Typecheck, a component spec for the editor, app driven once and screenshotted for the user's later review |
-| 5 | Chain Finder onto the shared schedule, migration of old filters | Existing instant-search specs pass |
+| 5 | Chain Finder onto the shared schedule, migration of old filters | Existing Chain Finder specs pass |
 | 6 | Table Builder + CLI (`--schedule <file.json>`): schedule in cells, header field, prefix reuse rule, `tailTo` | Small verified table (below), then the overnight build |
 | 7 | Chain Finder reads the schedule from a custom table's header; mismatch warning | Small table round-trips build → load → search |
 | end | Self-review of the whole branch diff; summary for the user (what's done, choices made, anything left) | — |

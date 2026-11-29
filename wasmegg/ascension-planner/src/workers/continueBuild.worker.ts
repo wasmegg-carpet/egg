@@ -1,10 +1,10 @@
 /**
  * Web Worker for Chain Finder: simulates the rest of a part-done build in the ascension in progress
- * (lib/instantSearch/currentAscension.ts `simulateContinueBuilds`), which can take from seconds to a
+ * (lib/chainFinder/currentAscension.ts `simulateContinueBuilds`), which can take from seconds to a
  * minute on a slow farm, so the page stays responsive while it runs.
  */
-import { simulateContinueBuilds, type ContinueBuildInput } from '@/lib/instantSearch/continueBuilds';
-import type { BuildParams } from '@/lib/instantSearch/precomputedLeg';
+import { simulateContinueBuilds, type ContinueBuildInput } from '@/lib/chainFinder/continueBuilds';
+import type { BuildParams } from '@/lib/chainFinder/precomputedLeg';
 
 export interface ContinueBuildRequest {
   requestId: number;
