@@ -29995,5 +29995,32 @@
     "startTimestamp": 1795885200,
     "type": "piggy-boost",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1796058000,
+    "id": "event-11-29",
+    "message": "30% OFF CRAFTING!",
+    "multiplier": 0.7,
+    "startTimestamp": 1795971600,
+    "type": "crafting-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796144400,
+    "id": "event-11-29-2",
+    "message": "DOUBLE CAPACITY!",
+    "multiplier": 2,
+    "startTimestamp": 1795971600,
+    "type": "mission-capacity",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796058000,
+    "id": "ultra-11-29",
+    "message": "3x FUELING!",
+    "multiplier": 3,
+    "startTimestamp": 1795971600,
+    "type": "mission-fuel",
+    "ultra": true
   }
 ]
