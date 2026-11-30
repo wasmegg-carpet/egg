@@ -170,16 +170,31 @@ That matters for a store table, where any hours painted in AAP become "always av
 
 ## 11. Phases
 
+Baseline before phase A: `humilityMissionsStage.spec.ts` › "previews a shorter launch on the earnings set" already
+fails on this branch (a ratio of exactly 0.5 against 1; outside this work). The gate is "no new failures".
+
 Branch off the current `availability` branch, one commit per phase, nothing pushed. Gate for every phase:
 `pnpm vitest run` and `pnpm vue-tsc --noEmit` green. **Answers with no dates and a store table must stay
 identical** (the pinned route-finder specs).
 
 | # | Work | Gate |
 |---|---|---|
-| A | Several custom tables: `lib/cloud` index list + migration, `saveTable`/`loadTable`/`deleteTable` by id, Chain Finder picker, import flow | Library specs (migration, cap of 5); picker driven in the browser |
+| A | Several custom tables: `lib/cloud` index list + migration, `saveTable`/`loadTable`/`deleteTable` by id, Chain Finder picker, import flow | Library specs (migration, cap of 5); picker driven in the browser  **Done.** |
 | B | Editor modes and page split (§3); remove `scheduleWarnings`; read-only week in the player's zone | Component spec for each mode; Chain Finder shows a custom table's week correctly in a non-Pacific zone |
 | C | Build windows vs dates, per build option; prestige waits until a build fits (§5) | Specs: build crossing a date rejected, short option passes where long fails, last prestige unchecked, bound reached |
 | D | "Most TE by time T" pricing; held legs use it (§6) | Specs: spread beats single-egg on a long hold; matches `solveTEDistributionForDeadline` on the same inputs |
 | E | Dates in the shift hold, merged schedule, fast-path guard (§7) | Specs: Unavailable date holds a shift, Shifts-only doesn't; no-date answers bit-identical |
 | F | Hand-off writes the shared store (§8) | A route with a custom table and two dates opens in AAP with the same schedule, and the TE at each prestige matches |
 | G | (Q1) AAP's own holds spread across eggs | Golden spec with no schedule unchanged; scenario spec for a held prestige |
+
+### As built
+
+- **A.** `LibraryIndex.customTables` (read through `customTablesOf`, which also takes an old single
+  `customTable`; writes drop that field). `saveTable(bytes, meta, replaceId?)` refuses a sixth with
+  `quota_exceeded`; replacing keeps the table's place. Entries carry the header's `availability`. Local copies
+  are keyed `<marker>/<table id>` in the same IndexedDB store (no version bump; old copies are just never read).
+  Chain Finder: `chainFinderTable` pref (`'default'`, an id, or `''` = newest; the old `'0'` reads as default),
+  a chip per table ("your week" tag for scheduled ones), download / share / remove act on the table in use,
+  `TableChoice.vue` picks the one to replace (oldest first) when saving or importing with 5 saved. Driven in the
+  browser against a local `wrangler dev` worker with a stubbed Egg Inc API: save ×5, replace, reload keeps the
+  choice, remove falls back to the newest (`out/split-review/A*.jpg`).

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CloudApi } from './api';
 import { generateMasterKey, open, seal, sealJson, toBase64 } from './crypto';
-import { CloudLibrary } from './library';
+import { CloudLibrary, MAX_CUSTOM_TABLES, customTablesOf } from './library';
 import { claimShare, claimTableShare, createShare, createTableShare, previewShare } from './share';
 import { fakeWorker } from './testing/fakeWorker';
 
@@ -31,30 +31,73 @@ describe('raw envelopes', () => {
   });
 });
 
-describe('custom table', () => {
+describe('custom tables', () => {
   it('saves, loads on another device, replaces in place, and deletes', async () => {
     const { api, lib, worker } = await setup();
-    expect(lib.customTable).toBeNull();
+    expect(lib.customTables).toEqual([]);
     const first = tableBytes();
     const saved = await lib.saveTable(first, META);
     expect(saved).toMatchObject({ ...META, size: first.length });
 
     const laptop = await CloudLibrary.unlock(api, EID, '111111');
-    expect(laptop.customTable).toEqual(saved);
-    expect(await laptop.loadTable()).toEqual(first);
+    expect(laptop.customTables).toEqual([saved]);
+    expect(await laptop.loadTable(saved.id)).toEqual(first);
 
     const second = tableBytes(60_000);
-    const replaced = await laptop.saveTable(second, { ...META, name: 'newer.bin.gz', to: 300 });
+    const replaced = await laptop.saveTable(second, { ...META, name: 'newer.bin.gz', to: 300 }, saved.id);
     expect(replaced.id).toBe(saved.id); // the same object, overwritten
     expect(worker.store.size).toBe(3); // marker, main file, one table: never two
     await lib.refresh();
-    expect(lib.customTable).toMatchObject({ name: 'newer.bin.gz', to: 300 });
-    expect(await lib.loadTable()).toEqual(second);
+    expect(lib.customTables).toEqual([expect.objectContaining({ name: 'newer.bin.gz', to: 300 })]);
+    expect(await lib.loadTable(saved.id)).toEqual(second);
 
-    await lib.deleteTable();
-    expect(lib.customTable).toBeNull();
+    await lib.deleteTable(saved.id);
+    expect(lib.customTables).toEqual([]);
     expect(worker.store.size).toBe(2);
-    expect(await lib.loadTable()).toBeNull();
+    expect(await lib.loadTable(saved.id)).toBeNull();
+  });
+
+  it(`keeps up to ${MAX_CUSTOM_TABLES}, each its own object, and refuses one more`, async () => {
+    const { lib, worker } = await setup();
+    const ids: string[] = [];
+    for (let i = 0; i < MAX_CUSTOM_TABLES; i++) ids.push((await lib.saveTable(tableBytes(1000), { ...META, name: `t${i}` })).id);
+    expect(new Set(ids).size).toBe(MAX_CUSTOM_TABLES);
+    expect(lib.customTables.map(t => t.name)).toEqual(ids.map((_, i) => `t${i}`));
+    expect(worker.store.size).toBe(2 + MAX_CUSTOM_TABLES);
+    await expect(lib.saveTable(tableBytes(1000), { ...META, name: 'one too many' })).rejects.toMatchObject({ code: 'quota_exceeded' });
+    // Replacing one is fine when full, and keeps its place in the list.
+    const swapped = await lib.saveTable(tableBytes(1000), { ...META, name: 'swapped' }, ids[2]);
+    expect(swapped.id).toBe(ids[2]);
+    expect(lib.customTables.map(t => t.name)).toEqual(['t0', 't1', 'swapped', 't3', 't4']);
+    await lib.deleteTable(ids[0]);
+    expect(lib.customTables.map(t => t.name)).toEqual(['t1', 'swapped', 't3', 't4']);
+    expect(worker.store.size).toBe(1 + MAX_CUSTOM_TABLES);
+  });
+
+  it('keeps the schedule from a table header', async () => {
+    const { lib } = await setup();
+    const availability = { weekly: '2'.repeat(168), timezone: 'America/Chicago' };
+    const saved = await lib.saveTable(tableBytes(1000), { ...META, availability });
+    expect(saved.availability).toEqual(availability);
+    await lib.refresh();
+    expect(lib.customTables[0].availability).toEqual(availability);
+  });
+
+  it('reads the one table a library kept before there could be several, and moves it into the list', async () => {
+    const { api, lib } = await setup();
+    const old = await lib.saveTable(tableBytes(1000), { ...META, name: 'old' });
+    // Rewrite the index the way an older client left it: a single `customTable`, no list.
+    await lib.updateIndex(index => {
+      index.customTable = index.customTables![0];
+      delete index.customTables;
+    });
+    const phone = await CloudLibrary.unlock(api, EID, '111111');
+    expect(phone.customTables).toEqual([old]);
+    expect(customTablesOf({ v: 1, plans: [], shares: [], prefs: {}, customTable: old })).toEqual([old]);
+    const added = await phone.saveTable(tableBytes(1000), { ...META, name: 'new' });
+    const index = await phone.updateIndex(() => undefined);
+    expect(index.customTable).toBeUndefined();
+    expect(index.customTables!.map(t => t.id)).toEqual([old.id, added.id]);
   });
 
   it('is not a plan: plan lists and sync never see it', async () => {
@@ -63,18 +106,20 @@ describe('custom table', () => {
     expect(lib.plans()).toEqual([]);
   });
 
-  it('is kept alive by touch, and dropped when its object has gone', async () => {
+  it('are kept alive by touch, and dropped when their object has gone', async () => {
     const { lib, worker } = await setup();
-    const { id } = await lib.saveTable(tableBytes(), META);
+    const a = await lib.saveTable(tableBytes(), META);
+    const b = await lib.saveTable(tableBytes(), { ...META, name: 'b' });
     expect(await lib.touch()).toEqual({ missing: [] });
-    worker.store.delete(`plan/${id}`);
-    expect(await lib.touch()).toEqual({ missing: [id] });
-    expect(lib.customTable).toBeNull();
+    worker.store.delete(`plan/${a.id}`);
+    expect(await lib.touch()).toEqual({ missing: [a.id] });
+    expect(lib.customTables.map(t => t.id)).toEqual([b.id]);
   });
 
-  it('goes with the library when the library is deleted', async () => {
+  it('go with the library when the library is deleted', async () => {
     const { lib, worker } = await setup();
     await lib.saveTable(tableBytes(), META);
+    await lib.saveTable(tableBytes(), { ...META, name: 'b' });
     await lib.deleteLibrary();
     expect(worker.store.size).toBe(0);
   });
