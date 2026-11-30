@@ -27,6 +27,7 @@ import {
   lastWaitEgg,
   pacificHourOfWeek,
   rebase,
+  spreadLaying,
   sweepTails,
   type BuildParams,
   type TailSweep,
@@ -186,10 +187,34 @@ export function holdArrival(
   farm: Farm | null,
   avoid: Blocked | undefined,
   extra = 0
-): { held: boolean; at: number; delivered: number[]; te: number } {
+): { held: boolean; at: number; delivered: number[]; te: number; lastTE: number | null } {
   const at = prestigeAt(extra > 0 ? nextHour(reached) + extra : reached, avoid);
-  const eggs = laidOn(delivered, farm, at - reached);
-  return { held: at > nextHour(reached), at, delivered: eggs, te: teOf(eggs) };
+  const w = waitLaying(delivered, farm, reached, at);
+  return { held: at > nextHour(reached), at, delivered: w.delivered, te: teOf(w.delivered), lastTE: w.lastTE };
+}
+
+/**
+ * The eggs a farm lays from a stop reached at `t` to a prestige at `at`. The round-up to the next whole hour
+ * goes on the egg the farm is on (`laidOn`); a longer wait is known ahead, so the TE phase before it is
+ * planned to end at the prestige and the time is spread across the eggs (`spreadLaying`). `lastTE`: unix
+ * second the last whole TE the wait made was reached, or null.
+ */
+export function waitLaying(
+  delivered: number[],
+  farm: Farm | null | undefined,
+  t: number,
+  at: number
+): { delivered: number[]; lastTE: number | null } {
+  if (!farm || !(farm.rate > 0) || !(at > t)) return { delivered, lastTE: null };
+  if (at <= nextHour(t)) {
+    const eggs = laidOn(delivered, farm, at - t);
+    const e0 = delivered[farm.egg];
+    const n0 = countTEThresholdsPassed(e0);
+    const n1 = countTEThresholdsPassed(eggs[farm.egg]);
+    return { delivered: eggs, lastTE: n1 > n0 ? t + (TE_BREAKPOINTS[n1 - 1] - e0) / farm.rate : null };
+  }
+  const s = spreadLaying(delivered, farm.rate, at - t, farm.egg);
+  return { delivered: s.delivered, lastTE: s.lastTE === null ? null : t + s.lastTE };
 }
 
 /** `delivered` after the farm lays on `seconds` more (unchanged without a farm). */
@@ -240,7 +265,7 @@ export function prestigeWithBuilds(
 ): { at: number; te: number; eggs: number[]; builds: BuildParams[] } {
   let at = prestigeAt(t, avoid);
   for (;;) {
-    const eggs = laidOn(delivered, farm, at - t);
+    const eggs = waitLaying(delivered, farm, t, at).delivered;
     const onTE = Math.max(te, teOf(eggs));
     const raw = table(onTE, pacificHourOfWeek(at)) ?? [];
     if (!dates?.length || !raw.length) return { at, te: onTE, eggs, builds: raw };
@@ -1004,11 +1029,8 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
     if (h.held) {
       if (hours > 0) {
         waited = h.at - nextHour(t);
-        // Only the farm's egg gains while it waits, from the stop's reaching (as `holdArrival` credits).
-        const e0 = eggs[farm.egg];
-        const n0 = countTEThresholdsPassed(e0);
-        const n1 = countTEThresholdsPassed(h.delivered[farm.egg]);
-        waitFrom = n1 > n0 ? t + (TE_BREAKPOINTS[n1 - 1] - e0) / farm.rate : t;
+        // From the stop's reaching, or the last whole TE the wait's eggs made (`waitLaying`).
+        waitFrom = h.lastTE ?? t;
       } else held = true;
       t = h.at;
       eggs = h.delivered;

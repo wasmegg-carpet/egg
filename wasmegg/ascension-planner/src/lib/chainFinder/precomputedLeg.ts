@@ -126,6 +126,57 @@ export function tailTo(p: BuildParams, target: number, lateBy = 0, sched?: TailS
   return total >= target ? { seconds: t, endTE: total, delivered } : null;
 }
 
+/**
+ * The farm laying `seconds` more at `rate`, spread as a TE phase planned to end then would spread it
+ * (lib/availability/SPLIT.md §6): cheapest next TE first, in `greedyOrder`'s order and ties (the order `tailTo`
+ * and the Auto planner's `solveTEDistributionForDeadline` use), each egg to its next threshold while time lasts,
+ * the rest part-way to the next one in line. Each egg's next TE costs more than its last, so going on from a
+ * stop's counts is the same as planning the whole TE phase to end at the new time.
+ *
+ * `egg`: the egg the farm ends on (`fallbackEgg` when nothing could be laid: every egg at its cap). `lastTE`:
+ * seconds into the wait the last whole TE was reached, or null when none was.
+ */
+export function spreadLaying(
+  delivered: ArrayLike<number>,
+  rate: number,
+  seconds: number,
+  fallbackEgg: number
+): { delivered: number[]; egg: number; lastTE: number | null } {
+  const at = Array.from({ length: 5 }, (_, e) => delivered[e] || 0);
+  if (!(rate > 0) || !(seconds > 0)) return { delivered: at, egg: fallbackEgg, lastTE: null };
+  const total = rate * seconds;
+  let left = total;
+  let egg = fallbackEgg;
+  let lastTE: number | null = null;
+  while (left > 0) {
+    let best = -1;
+    let bestCost = Infinity;
+    for (const e of GREEDY_IDX) {
+      const t = countTE(at[e]);
+      if (t >= MAX_TE) continue;
+      const cost = Math.max(0, TE_BREAKPOINTS[t] - at[e]);
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = e;
+      }
+    }
+    if (best < 0) {
+      at[egg] += left;
+      break;
+    }
+    egg = best;
+    if (bestCost <= left) {
+      at[best] += bestCost;
+      left -= bestCost;
+      lastTE = (total - left) / rate;
+    } else {
+      at[best] += left;
+      left = 0;
+    }
+  }
+  return { delivered: at, egg, lastTE };
+}
+
 /** The fastest of a start's builds to `target` (least time, the first of equals), or null. */
 export function bestTailTo(
   builds: BuildParams[],

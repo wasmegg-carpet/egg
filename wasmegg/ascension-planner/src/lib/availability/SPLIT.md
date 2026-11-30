@@ -182,7 +182,7 @@ identical** (the pinned route-finder specs).
 | A | Several custom tables: `lib/cloud` index list + migration, `saveTable`/`loadTable`/`deleteTable` by id, Chain Finder picker, import flow | Library specs (migration, cap of 5); picker driven in the browser  **Done.** |
 | B | Editor modes and page split (§3); remove `scheduleWarnings`; read-only week in the player's zone | Component spec for each mode; Chain Finder shows a custom table's week correctly in a non-Pacific zone  **Done.** |
 | C | Build windows vs dates, per build option; prestige waits until a build fits (§5) | Specs: build crossing a date rejected, short option passes where long fails, last prestige unchecked, bound reached  **Done.** |
-| D | "Most TE by time T" pricing; held legs use it (§6) | Specs: spread beats single-egg on a long hold; matches `solveTEDistributionForDeadline` on the same inputs |
+| D | "Most TE by time T" pricing; held legs use it (§6) | Specs: spread beats single-egg on a long hold; matches `solveTEDistributionForDeadline` on the same inputs  **Done.** |
 | E | Dates in the shift hold, merged schedule, fast-path guard (§7) | Specs: Unavailable date holds a shift, Shifts-only doesn't; no-date answers bit-identical |
 | F | Hand-off writes the shared store (§8) | A route with a custom table and two dates opens in AAP with the same schedule, and the TE at each prestige matches |
 | G | (Q1) AAP's own holds spread across eggs | Golden spec with no schedule unchanged; scenario spec for a held prestige |
@@ -215,3 +215,13 @@ identical** (the pinned route-finder specs).
   the same way. "The last prestige is never checked" turned out not to apply: a route ends at its last stop,
   with no prestige after it, so every leg's build is part of the route and is checked. Every pinned answer is
   unchanged (no dates = the old code path exactly).
+- **D.** Simpler than planned: no inverse sweep. `spreadLaying` (precomputedLeg.ts) goes on from the stop's
+  counts in `greedyOrder`'s order (cheapest next TE first, same ties). Each egg's next TE costs more eggs than
+  its last, so that sequence extends exactly: spreading the extra time from the stop equals re-planning the
+  whole TE phase to end at the prestige (spec: two parts = one; same whole TEs and partial egg as
+  `solveTEDistributionForDeadline` at 3, 17 and 60 days). `waitLaying` uses it for any wait past the next whole
+  hour (holds for the week or dates, waits for eggs, waiting for a build to fit); the round-up to the next
+  hour stays on the farm's egg, so routes with no wait are unchanged, and in fact no pinned answer moved. Two
+  tests that asserted one-egg crediting now check the spread. Limit: the spread assumes the player can shift
+  whenever the plan needs, even during the table's Unavailable hours inside a long wait; the error is at most
+  one egg's share of that stretch.

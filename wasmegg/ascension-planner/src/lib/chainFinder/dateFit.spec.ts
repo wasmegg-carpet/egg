@@ -4,7 +4,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { getLocalTimestampInTimezone, PACIFIC_TIMEZONE } from 'lib/planners/events';
-import { canonicalDelivered, pacificHourOfWeek, type BuildParams } from './precomputedLeg';
+import { countTEThresholdsPassed } from '@/lib/truthEggs';
+import { canonicalDelivered, EGG_ORDER, pacificHourOfWeek, spreadLaying, type BuildParams } from './precomputedLeg';
+import { solveTEDistributionForDeadline } from '@/auto/shifts/te-wait';
+import type { VirtueEgg } from '@/types';
 import {
   buildFits,
   findRoutes,
@@ -81,7 +84,7 @@ describe('prestigeWithBuilds', () => {
     const p = prestigeWithBuilds(lookup, 300, t, eggs, farm, dates, dates);
     expect(p.at).toBe(pt('2026-12-26', '00:00'));
     expect(p.builds).toHaveLength(1);
-    expect(p.eggs[1] - eggs[1]).toBeCloseTo(1e12 * (p.at - t), -3);
+    expect(p.eggs.reduce((n, d, i) => n + d - eggs[i], 0)).toBeCloseTo(1e12 * (p.at - t), -3);
   });
 
   it('gives up past MAX_DATE_WAIT', () => {
@@ -90,6 +93,46 @@ describe('prestigeWithBuilds', () => {
     const dates: Blocked = [[t + 10 * H, t + MAX_DATE_WAIT + 10 * 86400]];
     const p = prestigeWithBuilds(lookup, 300, t, eggs, null, undefined, dates);
     expect(p.builds).toEqual([]);
+  });
+});
+
+describe('spreadLaying', () => {
+  it('lays cheapest next TE first and ends part-way on the next in line', () => {
+    const start = [...canonicalDelivered(300)];
+    const rate = 1e13;
+    const s = spreadLaying(start, rate, 30 * 86400, 2);
+    expect(s.delivered.reduce((n, d, i) => n + d - start[i], 0)).toBeCloseTo(rate * 30 * 86400, -4);
+    const te = (d: number[]) => d.reduce((n, x) => n + countTEThresholdsPassed(x), 0);
+    const one = [...start];
+    one[2] += rate * 30 * 86400;
+    expect(te(s.delivered)).toBeGreaterThan(te(one));
+    expect(s.lastTE).not.toBeNull();
+    expect(s.lastTE!).toBeLessThanOrEqual(30 * 86400);
+    // Going on in two parts is the same as in one.
+    const a = spreadLaying(start, rate, 10 * 86400, 2);
+    const b = spreadLaying(a.delivered, rate, 20 * 86400, a.egg);
+    b.delivered.forEach((d, i) => expect(d / s.delivered[i]).toBeCloseTo(1, 9));
+  });
+
+  it("agrees with the Auto planner's end-time distribution on whole TEs", () => {
+    // Counts on whole thresholds, as the Auto planner's distribution assumes.
+    const start = [...canonicalDelivered(280)];
+    const rate = 4e12;
+    for (const days of [3, 17, 60]) {
+      const seconds = days * 86400;
+      const mine = spreadLaying(start, rate, seconds, 0);
+      const byEgg = (d: number[]) => Object.fromEntries(EGG_ORDER.map((e, i) => [e, d[i]])) as Record<VirtueEgg, number>;
+      const tes = (d: number[]) => Object.fromEntries(EGG_ORDER.map((e, i) => [e, countTEThresholdsPassed(d[i])])) as Record<VirtueEgg, number>;
+      const aap = solveTEDistributionForDeadline(tes(start), byEgg(start), rate, seconds);
+      expect(tes(mine.delivered)).toEqual(aap.targets);
+      if (aap.partial) expect(EGG_ORDER[mine.egg]).toBe(aap.partial.egg);
+    }
+  });
+
+  it('lays nothing without time or rate', () => {
+    const start = [...canonicalDelivered(300)];
+    expect(spreadLaying(start, 0, 100, 3)).toEqual({ delivered: start, egg: 3, lastTE: null });
+    expect(spreadLaying(start, 1e12, 0, 3)).toEqual({ delivered: start, egg: 3, lastTE: null });
   });
 });
 

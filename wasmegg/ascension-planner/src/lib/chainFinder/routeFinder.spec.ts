@@ -4,6 +4,7 @@
  * route for route and to the second.
  */
 import { describe, expect, it } from 'vitest';
+import { countTEThresholdsPassed } from '@/lib/truthEggs';
 import { getLocalTimestampInTimezone, PACIFIC_TIMEZONE } from 'lib/planners/events';
 import { runContinueCurrent } from '@/auto/ascension';
 import { maxedBaseState, maxedContext } from '@/buildTable/maxedAccount';
@@ -212,9 +213,13 @@ describe('chain finder', () => {
       const h = holdArrival(reached, eggs, farm, avoid);
       expect(h.held).toBe(true);
       expect(h.at).toBe(pt('2026-12-26', '00:00'));
-      // From the stop's reaching to the prestige, the round-up to the next whole hour included.
-      expect(h.delivered[2] - eggs[2]).toBeCloseTo(1e12 * (h.at - reached), -3);
-      expect(h.te).toBeGreaterThanOrEqual(300);
+      // From the stop's reaching to the prestige, the round-up to the next whole hour included, spread across
+      // the eggs (lib/availability/SPLIT.md §6): every egg laid, and never less TE than on one egg.
+      const laid = h.delivered.reduce((n, d, i) => n + d - eggs[i], 0);
+      expect(laid).toBeCloseTo(1e12 * (h.at - reached), -3);
+      const oneEgg = [...eggs];
+      oneEgg[2] += 1e12 * (h.at - reached);
+      expect(h.te).toBeGreaterThanOrEqual(oneEgg.reduce((n, d) => n + countTEThresholdsPassed(d), 0));
       // Nothing blocked: the round-up to 07:00 alone, not held.
       const free = holdArrival(reached, eggs, farm, []);
       expect(free.held).toBe(false);
