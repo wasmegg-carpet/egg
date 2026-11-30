@@ -18,7 +18,7 @@
  */
 import { getNextSaleEnd, isResearchSaleActive } from 'lib/planners/events';
 import { countTEThresholdsPassed, TE_BREAKPOINTS } from '@/lib/truthEggs';
-import { nextAllowed, type Blocked } from '@/lib/availability/spans';
+import { freeSecondsBetween, nextAllowed, type Blocked } from '@/lib/availability/spans';
 import type { CompiledAvailability } from '@/lib/availability/schedule';
 import {
   bestTailTo,
@@ -138,6 +138,10 @@ export interface FindOptions {
    *  AutoAutoAP's "works inside my hours" holds a prestige, and the farm lays on meanwhile
    *  (`holdArrival`). Continuing needs no prestige, so it is never held; nor is reaching the last stop. */
   avoid?: Blocked;
+  /** The player's dates that aren't fully Available, as spans (lib/availability/SPLIT.md §5): no build may
+   *  run into one. A prestige waits for the first whole hour at which a build fits before them
+   *  (`prestigeWithBuilds`); only the builds that fit are used. Absent or empty: no check, as before. */
+  dates?: Blocked;
   /** The table's own availability schedule (header `availability`), laid out from `start`: its tails
    *  hold TE-phase shifts the way its cells were built (precomputedLeg.ts `TailSchedule`). Absent for a
    *  table built for a player who is always available. */
@@ -208,6 +212,53 @@ function prestigeAt(t: number, blocked: Blocked | undefined): number {
   }
 }
 
+/** Longest a prestige waits for a build to fit before the player's dates: past it, the route ends there. */
+export const MAX_DATE_WAIT = 60 * 86400;
+
+/** Whether build `b`, starting at `at`, is done (its purchases, `waitStart`) before any span of `dates`
+ *  begins, and starts in none. */
+export function buildFits(b: BuildParams, at: number, dates: Blocked | undefined): boolean {
+  if (!dates?.length) return true;
+  const end = at + Math.max(0, b.waitStart);
+  return end > at ? freeSecondsBetween(at, end, dates) === end - at : nextAllowed(at, dates) === at;
+}
+
+/**
+ * The prestige a route can make from a stop reached at `t` (or the plan start): the first whole hour past
+ * `avoid` at which some build at the TE the farm reaches by then fits before `dates` (`buildFits`), the eggs
+ * the farm laid meanwhile, and the builds that fit. Without dates, simply the next allowed hour and its
+ * cell, as before. `builds` is empty when the table has no cell there, or no build fits within MAX_DATE_WAIT.
+ */
+export function prestigeWithBuilds(
+  table: BuildLookup,
+  te: number,
+  t: number,
+  delivered: number[],
+  farm: Farm | null | undefined,
+  avoid: Blocked | undefined,
+  dates: Blocked | undefined
+): { at: number; te: number; eggs: number[]; builds: BuildParams[] } {
+  let at = prestigeAt(t, avoid);
+  for (;;) {
+    const eggs = laidOn(delivered, farm, at - t);
+    const onTE = Math.max(te, teOf(eggs));
+    const raw = table(onTE, pacificHourOfWeek(at)) ?? [];
+    if (!dates?.length || !raw.length) return { at, te: onTE, eggs, builds: raw };
+    const fit = raw.filter(b => buildFits(b, at, dates));
+    if (fit.length) return { at, te: onTE, eggs, builds: fit };
+    const next = prestigeAt(at + 3600, avoid);
+    if (next - t > MAX_DATE_WAIT) return { at, te: onTE, eggs, builds: [] };
+    at = next;
+  }
+}
+
+/** Builds started late inside the sale (`startInSale`) at `t` that fit before `dates`, or null. */
+function lateThatFit(late: { lateBy: number; builds: BuildParams[] } | null, t: number, dates: Blocked | undefined) {
+  if (!late || !dates?.length) return late;
+  const builds = late.builds.filter(b => buildFits(b, t, dates));
+  return builds.length ? { ...late, builds } : null;
+}
+
 export interface FoundRoutes {
   /** The fastest to `final` overall, and for each number of ascensions (index = ascensions). */
   best: Route | null;
@@ -254,7 +305,8 @@ export function priceLeg(
   target: number,
   avoid?: Blocked,
   farm?: Farm | null,
-  tableSchedule?: CompiledAvailability
+  tableSchedule?: CompiledAvailability,
+  dates?: Blocked
 ): {
   start: number;
   end: number;
@@ -267,12 +319,10 @@ export function priceLeg(
   lateBy: number;
 } | null {
   const options: { start: number; lateBy: number; builds: BuildParams[]; te: number; eggs: number[] }[] = [];
-  const at = prestigeAt(t, avoid);
-  const onEggs = laidOn(delivered, farm, at - t);
-  const onTE = Math.max(te, teOf(onEggs));
-  const raw = table(onTE, pacificHourOfWeek(at));
-  if (raw?.length) options.push({ start: at, lateBy: 0, builds: raw, te: onTE, eggs: onEggs });
-  const late = at !== t && nextAllowed(t, avoid) === t ? startInSale(table, te, t) : null;
+  const p = prestigeWithBuilds(table, te, t, delivered, farm, avoid, dates);
+  const at = p.at;
+  if (p.builds.length) options.push({ start: at, lateBy: 0, builds: p.builds, te: p.te, eggs: p.eggs });
+  const late = at !== t && nextAllowed(t, avoid) === t ? lateThatFit(startInSale(table, te, t), t, dates) : null;
   if (late) options.push({ start: t, ...late, te, eggs: delivered });
   let best: ReturnType<typeof priceLeg> = null;
   for (const o of options) {
@@ -472,7 +522,8 @@ export function legsFrom(
   visit: (offer: LegOffer) => void,
   highest = top,
   tableSchedule?: CompiledAvailability,
-  minLegSeconds?: number
+  minLegSeconds?: number,
+  dates?: Blocked
 ): void {
   const reach = Math.min(top, highest);
   // Keys hold the leg's start, so a scheduled sweep (which depends on it) caches right too.
@@ -488,17 +539,20 @@ export function legsFrom(
   const stopMax = usefulStopMax(table);
   if (item.stop !== undefined && item.stop > stopMax) return;
   const te = item.te;
-  const startAt = prestigeAt(item.time, avoid);
-  // Held here only at the plan start; later holds were settled on arrival (`settleArrival`).
+  // On the hour (or later, until a build fits before the player's dates), the farm laying on until the
+  // prestige (a held arrival is there already); inside the sale, the build can start at once.
+  const p = prestigeWithBuilds(table, te, item.time, item.delivered, item.farm, avoid, dates);
+  const startAt = p.at;
+  // Held here at the plan start, or for the player's dates; other holds were settled on arrival (`settleArrival`).
   const held = item.held || startAt !== nextHour(item.time);
-  // On the hour, the farm lays on until the prestige (a held arrival is there already); inside the
-  // sale, the build can start at once.
-  const onEggs = laidOn(item.delivered, item.farm, startAt - item.time);
-  const onTE = Math.max(te, teOf(onEggs));
-  const raw = table(onTE, pacificHourOfWeek(startAt)) ?? [];
+  const onEggs = p.eggs;
+  const onTE = p.te;
+  const raw = p.builds;
   // At once inside the sale, unless that moment is an avoided one.
   const late =
-    startAt !== item.time && nextAllowed(item.time, avoid) === item.time ? startInSale(table, te, item.time) : null;
+    startAt !== item.time && nextAllowed(item.time, avoid) === item.time
+      ? lateThatFit(startInSale(table, te, item.time), item.time, dates)
+      : null;
   if (!raw.length && !late) return;
   const builds = raw.map(b => rebase(b, onTE, onEggs));
   const exactOn = exactTE(onEggs);
@@ -555,7 +609,8 @@ function expandArrivals(
   cache: SweepCache,
   avoid?: Blocked,
   tableSchedule?: CompiledAvailability,
-  minLegSeconds?: number
+  minLegSeconds?: number,
+  dates?: Blocked
 ): { candidates: Candidate[]; terminals: Candidate[] } {
   const lists = new Map<number, Candidate[]>();
   const terminals: Candidate[] = [];
@@ -593,7 +648,7 @@ function expandArrivals(
           ...(settled.heldNext ? { heldNext: true } : {}),
         })
       );
-    }, top, tableSchedule, minLegSeconds);
+    }, top, tableSchedule, minLegSeconds, dates);
   return { candidates: [...lists.keys()].sort((a, b) => a - b).flatMap(te => lists.get(te)!), terminals };
 }
 
@@ -639,17 +694,18 @@ export function firstLegOptions(table: BuildLookup, o: FindOptions & { cont: Bui
   // A first prestige that waits: the farm in progress lays on meanwhile (`holdArrival`), so the fresh
   // build starts from those eggs, at the TE they make.
   const farm = o.contEgg !== undefined ? { egg: o.contEgg, rate: o.cont.peakELR } : null;
-  const hold = holdArrival(o.start, delivered, farm, o.avoid);
-  const freshAt = hold.at;
-  const held = hold.held;
-  // The farm in progress lays on until the prestige, on the hour or after a blocked span.
-  const freshTE = Math.max(te, hold.te);
-  const freshEggs = hold.delivered;
-  const fresh = (table(freshTE, pacificHourOfWeek(freshAt)) ?? []).map(b => rebase(b, freshTE, freshEggs));
+  // The farm in progress lays on until the prestige, on the hour or after a blocked span (or until a build
+  // fits before the player's dates).
+  const p = prestigeWithBuilds(table, te, o.start, delivered, farm, o.avoid, o.dates);
+  const freshAt = p.at;
+  const held = freshAt > nextHour(o.start);
+  const freshTE = p.te;
+  const freshEggs = p.eggs;
+  const fresh = p.builds.map(b => rebase(b, freshTE, freshEggs));
   const sched = (start: number) => (o.tableSchedule ? { availability: o.tableSchedule, start } : undefined);
   const freshSweeps = fresh.map(b => sweepTails(b, o.final, 0, freshTE + 1, sched(freshAt)));
   const late =
-    freshAt !== o.start && nextAllowed(o.start, o.avoid) === o.start ? startInSale(table, te, o.start) : null;
+    freshAt !== o.start && nextAllowed(o.start, o.avoid) === o.start ? lateThatFit(startInSale(table, te, o.start), o.start, o.dates) : null;
   const lateFresh = late ? late.builds.map(b => rebase(b, te, delivered)) : [];
   const lateSweeps = lateFresh.map(b => sweepTails(b, o.final, late!.lateBy, te + 1, sched(o.start)));
   const contBuilds = o.contBuilds?.length ? o.contBuilds : [o.cont];
@@ -789,7 +845,8 @@ export function findRoutes(table: BuildLookup, o: FindOptions): FoundRoutes {
       cache,
       o.avoid,
       o.tableSchedule,
-      o.minLegSeconds
+      o.minLegSeconds,
+      o.dates
     );
     for (const c of candidates)
       relax(k + 1, c.te, {
@@ -960,7 +1017,7 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
   }
   if (target <= te) return null;
   // Not held: the farm lays on until the prestige on the next whole hour (`priceLeg`).
-  const pr = priceLeg(p.table, te, t, eggs, target, o.avoid, farm, o.tableSchedule);
+  const pr = priceLeg(p.table, te, t, eggs, target, o.avoid, farm, o.tableSchedule, o.dates);
   if (!pr) return null;
   // Too short to be worth a prestige, unless the route is this one ascension.
   if (tooShort(pr.end - pr.start, o.minLegSeconds) && !(i === 0 && target === o.final)) return null;

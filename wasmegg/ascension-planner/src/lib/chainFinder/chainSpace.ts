@@ -258,7 +258,7 @@ export function enumerateChains(
     const last = i === n - 1;
     if (last) {
       // Only the target is wanted: priced straight there, as the finder prices a chain.
-      const pr = priceLeg(table, item.te, item.time, item.delivered, final, o.avoid, item.farm, o.tableSchedule);
+      const pr = priceLeg(table, item.te, item.time, item.delivered, final, o.avoid, item.farm, o.tableSchedule, o.dates);
       if (!pr || pr.end > limit || hit(mask, pr.start) !== all) return;
       // As the finder holds it (routeFinder.ts `MIN_LEG_SECONDS`): only the whole route may be shorter.
       if (o.minLegSeconds && pr.end - pr.start < o.minLegSeconds && i > 0) return;
@@ -300,7 +300,8 @@ export function enumerateChains(
       },
       highest,
       o.tableSchedule,
-      o.minLegSeconds
+      o.minLegSeconds,
+      o.dates
     );
   };
 

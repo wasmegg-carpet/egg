@@ -181,7 +181,7 @@ identical** (the pinned route-finder specs).
 |---|---|---|
 | A | Several custom tables: `lib/cloud` index list + migration, `saveTable`/`loadTable`/`deleteTable` by id, Chain Finder picker, import flow | Library specs (migration, cap of 5); picker driven in the browser  **Done.** |
 | B | Editor modes and page split (§3); remove `scheduleWarnings`; read-only week in the player's zone | Component spec for each mode; Chain Finder shows a custom table's week correctly in a non-Pacific zone  **Done.** |
-| C | Build windows vs dates, per build option; prestige waits until a build fits (§5) | Specs: build crossing a date rejected, short option passes where long fails, last prestige unchecked, bound reached |
+| C | Build windows vs dates, per build option; prestige waits until a build fits (§5) | Specs: build crossing a date rejected, short option passes where long fails, last prestige unchecked, bound reached  **Done.** |
 | D | "Most TE by time T" pricing; held legs use it (§6) | Specs: spread beats single-egg on a long hold; matches `solveTEDistributionForDeadline` on the same inputs |
 | E | Dates in the shift hold, merged schedule, fast-path guard (§7) | Specs: Unavailable date holds a shift, Shifts-only doesn't; no-date answers bit-identical |
 | F | Hand-off writes the shared store (§8) | A route with a custom table and two dates opens in AAP with the same schedule, and the TE at each prestige matches |
@@ -206,3 +206,12 @@ identical** (the pinned route-finder specs).
   week plus the player's dates (`blockedSpans(table, dates, from)`); the player's own weekly hours no longer reach
   Chain Finder. No component spec: the workspace has no Vue test utilities, so the modes were checked in the
   browser instead (`out/split-review/B*.jpg`).
+- **C.** `FindOptions.dates` (the player's non-Available dates as spans, `datesBlocked` in the store) next to
+  `avoid` (table week + dates). `buildFits(b, at, dates)`: `[at, at + waitStart)` touches no date.
+  `prestigeWithBuilds` is the one place a prestige hour and its builds are chosen (`legsFrom`, `priceLeg`,
+  `firstLegOptions`, so the search, the polish/waits pass and Chain comparison all agree): the first whole hour
+  past `avoid` where some build fits, stepping an hour at a time and giving up after `MAX_DATE_WAIT` (60 days:
+  the route just doesn't continue from there; no note in the result). Late starts inside the sale are filtered
+  the same way. "The last prestige is never checked" turned out not to apply: a route ends at its last stop,
+  with no prestige after it, so every leg's build is part of the route and is checked. Every pinned answer is
+  unchanged (no dates = the old code path exactly).

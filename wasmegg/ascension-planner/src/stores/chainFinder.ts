@@ -190,6 +190,13 @@ export function datesOnly(schedule: AvailabilitySchedule | null): AvailabilitySc
   return { timezone: schedule.timezone, weekly: Array.from({ length: WEEK_HOURS }, () => 'all' as const), dates: { ...schedule.dates } };
 }
 
+/** The player's dates that aren't fully Available, as spans from `from` (routeFinder.ts `FindOptions.dates`):
+ *  no build may run into one. */
+export function datesBlocked(dates: AvailabilitySchedule | null, from: number): Blocked {
+  const d = datesOnly(dates);
+  return d ? compileAvailability(d, from - 86400, HOURS_HORIZON_DAYS)!.belowAll : [];
+}
+
 /** The spans no prestige may start in, for a plan starting at `from`: every time the table's week or the
  *  player's dates aren't 'Available' (a prestige starts a build, which needs it; lib/availability/PLAN.md §7.1),
  *  laid out for the years a route can take. */
@@ -779,7 +786,9 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       siloMode: !!header.value?.deferForEarnings,
       earningsShift: earningsShift.value,
     };
-    const avoid = blockedSpans(header.value?.availability, anyBlocks(asked.blocks) ? activeDates.value : null, asked.start);
+    const dates = anyBlocks(asked.blocks) ? activeDates.value : null;
+    const avoid = blockedSpans(header.value?.availability, dates, asked.start);
+    const dateSpans = datesBlocked(dates, asked.start);
     const options: InstantAnswer['options'] = {
       startTE: asked.startTE,
       start: asked.start,
@@ -791,6 +800,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       ...(cont ? { cont: { ...cont, delivered: [...cont.delivered] } } : {}),
       ...(contBuilds?.length ? { contBuilds } : {}),
       ...(avoid.length ? { avoid } : {}),
+      ...(dateSpans.length ? { dates: dateSpans } : {}),
       ...(cont && current.value ? { contEgg: EGG_ORDER.indexOf(current.value.egg) } : {}),
       ...(asked.waitForEggs ? { waitForEggs: true } : {}),
       ...(asked.earningsShift > 0 ? { earningsShift: asked.earningsShift } : {}),
