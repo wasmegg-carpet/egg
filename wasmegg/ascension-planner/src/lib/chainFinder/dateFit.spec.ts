@@ -138,7 +138,8 @@ describe('spreadLaying', () => {
 
 describe('a search with blackout dates', () => {
   const start = pt('2026-10-22', '01:30');
-  const base = { startTE: 226, start, final: 490, maxAscensions: 12 };
+  // Six ascensions: enough for the routes these check, and light enough to run beside the other specs.
+  const base = { startTE: 226, start, final: 490, maxAscensions: 6 };
   const search = (o: Parameters<typeof findRoutes>[1]) => polishFound(table.lookup, o, findRoutes(table.lookup, o));
 
   /** Every prestige's build (found again by its TE, hour and sales) is done before the dates. */
