@@ -5,10 +5,11 @@
  *
  * The search itself runs on one Web Worker (workers/chainFinder.worker.ts) that keeps the table.
  */
-import { compileTableAvailability, tableAvailabilityOf, type TableAvailability } from '@/buildTable/availability';
+import { compileTableAvailability, scheduleOfTable, type TableAvailability } from '@/buildTable/availability';
 import { useAvailabilityStore } from '@/stores/availability';
 import { compileAvailability, type AvailabilitySchedule } from '@/lib/availability/schedule';
-import { HOURS_HORIZON_DAYS } from '@/lib/availability/localTime';
+import { HOURS_HORIZON_DAYS, WEEK_HOURS } from '@/lib/availability/localTime';
+import { mergeBlocked } from '@/lib/availability/spans';
 import { defineStore } from 'pinia';
 import { computed, markRaw, ref, shallowRef, watch } from 'vue';
 import { useInitialStateStore } from '@/stores/initialState';
@@ -117,7 +118,7 @@ export interface InstantAnswer {
   hypothetical: boolean;
   /** The ascension in progress the routes start from (continued, or ended by prestiging now), or null. */
   inProgress: { claimedTE: number; buildStep?: BuildStep | null } | null;
-  /** The filter the search ran with (`blockFilters`): the availability schedule's key. */
+  /** The filter the search ran with (`blockFilters`): the player's dates' key. */
   blocks: BlockFilters;
   /** Prestiges could wait for eggs (`waitForEggs`). */
   waitForEggs: boolean;
@@ -173,34 +174,31 @@ export interface Comparison {
   error: string;
 }
 
-/** What the prestige filter is set to: the player's availability schedule (stores/availability.ts) as
- *  its `activeKey`, '' when off. Compared to tell whether an answer is out of date. */
+/** What the date filter is set to: the player's dates (stores/availability.ts) as a key, '' when off or
+ *  none. Compared to tell whether an answer is out of date. (The table's week is part of the table.) */
 export interface BlockFilters {
   availability: string;
-}
-
-/** How a table's weekly schedule (header `availability`) and the player's own differ, one sentence each. */
-export function scheduleWarnings(table: TableAvailability | undefined, mine: TableAvailability | undefined): string[] {
-  if ((table?.weekly ?? '') === (mine?.weekly ?? '')) return [];
-  if (!table)
-    return [
-      "This table assumes you're always available: only prestiges keep to your schedule. Build a table for your week in Table Builder for exact timings.",
-    ];
-  return [
-    mine
-      ? "This table was built for a different weekly schedule than yours. The search times shifts by the table's; rebuild it in Table Builder for yours."
-      : "This table was built for a weekly schedule, and you have none set. The search times shifts by the table's schedule.",
-  ];
 }
 
 /** Every number of ascensions, 1 to MAX_ASCENSIONS. */
 export const ALL_COUNTS = () => Array.from({ length: MAX_ASCENSIONS }, (_, i) => i + 1);
 
-/** The spans no prestige may start in, for a plan starting at `from`: every time the schedule isn't
- *  'Available' (a prestige starts a build, which needs it; lib/availability/PLAN.md §7.1), laid out
- *  for the years a route can take. */
-export function blockedSpans(schedule: AvailabilitySchedule | null, from: number): Blocked {
-  return compileAvailability(schedule, from - 86400, HOURS_HORIZON_DAYS)?.belowAll ?? [];
+/** The player's dates alone, as a schedule (every weekly hour Available), or null when there are none. The
+ *  weekly hours Chain Finder keeps to are the table's (lib/availability/SPLIT.md §3). */
+export function datesOnly(schedule: AvailabilitySchedule | null): AvailabilitySchedule | null {
+  if (!schedule || !Object.keys(schedule.dates).length) return null;
+  return { timezone: schedule.timezone, weekly: Array.from({ length: WEEK_HOURS }, () => 'all' as const), dates: { ...schedule.dates } };
+}
+
+/** The spans no prestige may start in, for a plan starting at `from`: every time the table's week or the
+ *  player's dates aren't 'Available' (a prestige starts a build, which needs it; lib/availability/PLAN.md §7.1),
+ *  laid out for the years a route can take. */
+export function blockedSpans(table: TableAvailability | undefined, dates: AvailabilitySchedule | null, from: number): Blocked {
+  const parts: Blocked = [];
+  if (table) parts.push(...compileAvailability(scheduleOfTable(table), from - 86400, HOURS_HORIZON_DAYS)!.belowAll);
+  const d = datesOnly(dates);
+  if (d) parts.push(...compileAvailability(d, from - 86400, HOURS_HORIZON_DAYS)!.belowAll);
+  return mergeBlocked(parts);
 }
 
 export const useChainFinderStore = defineStore('chainFinder', () => {
@@ -243,9 +241,11 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
   /** Filter: the numbers of ascensions to show. The search stops at the highest of them, so any lower
    *  count shows without a new search. */
   const ascensionCounts = ref<number[]>(ALL_COUNTS());
-  /** Filter: the player's availability schedule, shared with the other planners. */
+  /** Filter: the player's dates, from the schedule shared with the other planners (its weekly hours aren't
+   *  used here: the table's are). */
   const availability = useAvailabilityStore();
-  const blockFilters = computed<BlockFilters>(() => ({ availability: availability.activeKey }));
+  const activeDates = computed(() => datesOnly(availability.active));
+  const blockFilters = computed<BlockFilters>(() => ({ availability: activeDates.value ? JSON.stringify(activeDates.value) : '' }));
   /** Filter: let a prestige wait whole hours when the eggs laid meanwhile end the route sooner
    *  (routeFinder.ts `holdRoute`). */
   const waitForEggs = ref(true);
@@ -280,7 +280,6 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     header.value
       ? [
           ...tableHeaderWarnings(header.value as unknown as Record<string, unknown>),
-          ...scheduleWarnings(header.value.availability, tableAvailabilityOf(availability.active)),
         ]
       : []
   );
@@ -780,7 +779,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       siloMode: !!header.value?.deferForEarnings,
       earningsShift: earningsShift.value,
     };
-    const avoid = anyBlocks(asked.blocks) ? blockedSpans(availability.active, asked.start) : [];
+    const avoid = blockedSpans(header.value?.availability, anyBlocks(asked.blocks) ? activeDates.value : null, asked.start);
     const options: InstantAnswer['options'] = {
       startTE: asked.startTE,
       start: asked.start,

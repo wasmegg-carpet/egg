@@ -5,6 +5,8 @@
  * stand in for a scheduled table's here (the tail math is what's under test, checked against the
  * simulator in buildTable/availability.spec.ts).
  */
+import { blockedSpans, datesOnly } from '@/stores/chainFinder';
+import { WEEK_HOURS } from '@/lib/availability/localTime';
 import { describe, expect, it } from 'vitest';
 import { getLocalTimestampInTimezone, PACIFIC_TIMEZONE } from 'lib/planners/events';
 import { openSchedule } from '@/lib/availability/schedule';
@@ -12,7 +14,6 @@ import { compileTableAvailability, tableAvailabilityOf } from '@/buildTable/avai
 import { pacificHourOfWeek, sweepTails, tailTo } from './precomputedLeg';
 import { tailTo as cellTail } from '@/buildTable/cell';
 import { findRoutes, polishFound } from './routeFinder';
-import { scheduleWarnings } from '@/stores/chainFinder';
 import { loadSpecTable } from './specTable';
 
 const table = await loadSpecTable();
@@ -102,11 +103,19 @@ describe('scheduled tables in Chain Finder', () => {
     console.log(`[scheduled search] ${ms.toFixed(0)} ms (free ${msPlain.toFixed(0)} ms), ${((found.best!.end - plain.best!.end) / 3600).toFixed(1)} h`);
   }, 600_000);
 
-  it('warns when the table and the player disagree', () => {
-    const mine = testWeek();
-    expect(scheduleWarnings(mine, mine)).toEqual([]);
-    expect(scheduleWarnings(undefined, undefined)).toEqual([]);
-    expect(scheduleWarnings(undefined, mine)[0]).toMatch(/always available/);
-    expect(scheduleWarnings(mine, undefined)[0]).toMatch(/you have none set/);
+  it("blocks prestiges by the table's week and the player's dates, never the player's own week", () => {
+    const t = testWeek()!;
+    const from = pt('2027-01-11', '00:00');
+    const mine = openSchedule('America/Chicago');
+    for (let h = 0; h < WEEK_HOURS; h++) mine.weekly[h] = 'none'; // ignored: the table's week counts
+    expect(blockedSpans(undefined, mine, from)).toEqual([]);
+    mine.dates['2027-01-20'] = 'shift';
+    const dateOnly = blockedSpans(undefined, mine, from);
+    expect(dateOnly).toHaveLength(1);
+    expect(dateOnly[0][1] - dateOnly[0][0]).toBe(86400);
+    const both = blockedSpans(t, mine, from);
+    expect(both.length).toBeGreaterThan(10);
+    expect(both.some(([a, b]) => a <= dateOnly[0][0] && b >= dateOnly[0][1])).toBe(true);
+    expect(datesOnly(mine)!.weekly.every(l => l === 'all')).toBe(true);
   });
 });

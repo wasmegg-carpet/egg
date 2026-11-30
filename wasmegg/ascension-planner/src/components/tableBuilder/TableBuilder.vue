@@ -31,16 +31,17 @@
     <p class="text-xs text-slate-500 mb-3">
       Build a table for your week: prestiges and build-phase buying only happen in your <b>Available</b> hours,
       and TE-phase shifts wait out your <b>Unavailable</b> ones. Paint the hours in your own time zone; the table
-      stores them in Pacific time for you. Specific dates aren't part of a table: Chain Finder applies them when it
-      searches. The same schedule is used by the Auto planner and Chain Finder.
+      stores them in Pacific time for you. Save the table to your cloud library and pick it in Chain Finder to search
+      with your week. Specific dates (a vacation) aren't part of a table: set them in Chain Finder, which applies
+      them when it searches.
     </p>
     <fieldset :disabled="store.status === 'running'" class="min-w-0 disabled:opacity-50">
       <label class="mb-3 flex cursor-pointer items-center gap-2">
         <input v-model="availabilityStore.enabled" type="checkbox" class="h-4 w-4 accent-emerald-600" />
         <span class="text-xs font-bold text-slate-700">Build for my schedule</span>
-        <span class="text-[11px] text-slate-400">{{ store.availability ? describeSchedule(availabilityStore.schedule) : 'Off: always available' }}</span>
+        <span class="text-[11px] text-slate-400">{{ store.availability ? describeSchedule({ ...availabilityStore.schedule, dates: {} }) : 'Off: always available' }}</span>
       </label>
-      <AvailabilityEditor v-if="availabilityStore.enabled" v-model="availabilityStore.schedule" />
+      <AvailabilityEditor v-if="availabilityStore.enabled" v-model="availabilityStore.schedule" mode="hours" />
     </fieldset>
 
     <h3 class="text-sm font-bold text-slate-800 mt-8 mb-1">Lookup table</h3>

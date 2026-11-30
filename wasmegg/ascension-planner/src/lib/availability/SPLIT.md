@@ -180,7 +180,7 @@ identical** (the pinned route-finder specs).
 | # | Work | Gate |
 |---|---|---|
 | A | Several custom tables: `lib/cloud` index list + migration, `saveTable`/`loadTable`/`deleteTable` by id, Chain Finder picker, import flow | Library specs (migration, cap of 5); picker driven in the browser  **Done.** |
-| B | Editor modes and page split (§3); remove `scheduleWarnings`; read-only week in the player's zone | Component spec for each mode; Chain Finder shows a custom table's week correctly in a non-Pacific zone |
+| B | Editor modes and page split (§3); remove `scheduleWarnings`; read-only week in the player's zone | Component spec for each mode; Chain Finder shows a custom table's week correctly in a non-Pacific zone  **Done.** |
 | C | Build windows vs dates, per build option; prestige waits until a build fits (§5) | Specs: build crossing a date rejected, short option passes where long fails, last prestige unchecked, bound reached |
 | D | "Most TE by time T" pricing; held legs use it (§6) | Specs: spread beats single-egg on a long hold; matches `solveTEDistributionForDeadline` on the same inputs |
 | E | Dates in the shift hold, merged schedule, fast-path guard (§7) | Specs: Unavailable date holds a shift, Shifts-only doesn't; no-date answers bit-identical |
@@ -198,3 +198,11 @@ identical** (the pinned route-finder specs).
   `TableChoice.vue` picks the one to replace (oldest first) when saving or importing with 5 saved. Driven in the
   browser against a local `wrangler dev` worker with a stubbed Egg Inc API: save ×5, replace, reload keeps the
   choice, remove falls back to the newest (`out/split-review/A*.jpg`).
+- **B.** `AvailabilityEditor` takes `mode` (`full` / `hours` / `dates`) and `readonly`; past date runs are hidden
+  (kept in the store). `weekOfTable` / `scheduleOfTableIn` read a table's Pacific week back in any zone (exact in
+  the painted zone; spec'd for Chicago and London). Chain Finder's filters: "Your week" (read-only, from the
+  loaded table, or a line saying it assumes always available) and "Dates" ("Apply my dates" = the store's
+  `enabled`). Table Builder edits hours only. `scheduleWarnings` is gone. The search's `avoid` is now the table's
+  week plus the player's dates (`blockedSpans(table, dates, from)`); the player's own weekly hours no longer reach
+  Chain Finder. No component spec: the workspace has no Vue test utilities, so the modes were checked in the
+  browser instead (`out/split-review/B*.jpg`).

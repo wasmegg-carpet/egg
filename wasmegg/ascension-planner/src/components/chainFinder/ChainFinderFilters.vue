@@ -61,19 +61,38 @@
 
       <div>
         <div class="mb-2 flex flex-wrap items-baseline gap-2">
-          <h4 class="text-xs font-bold text-slate-700">Availability</h4>
+          <h4 class="text-xs font-bold text-slate-700">Your week</h4>
           <span class="text-[11px] text-slate-400">
-            No prestige starts outside your <b>Available</b> time (a prestige starts a build): one that would waits until
-            you're available, and the eggs your farm lays meanwhile carry into the next ascension. Continuing your current
-            ascension isn't affected. The same schedule is used by the Auto planner.
+            Comes from the table you search with: its builds, shifts and prestiges keep to the week it was built for.
+          </span>
+        </div>
+        <AvailabilityEditor v-if="tableWeek" :model-value="tableWeek" mode="hours" readonly />
+        <p v-else class="text-[11px] text-slate-500">
+          {{ store.header ? 'This table assumes you’re always available.' : 'No table loaded yet.' }}
+          To have your hours kept, build a table for your week in the <b>Table Builder</b>, save it to your cloud
+          library, and pick it under the search button.
+        </p>
+      </div>
+
+      <div>
+        <div class="mb-2 flex flex-wrap items-baseline gap-2">
+          <h4 class="text-xs font-bold text-slate-700">Dates</h4>
+          <span class="text-[11px] text-slate-400">
+            Days you can't build on. A route never starts a build that would run into one (prestiges wait until a
+            build fits), and on <b>Unavailable</b> days shifts wait too. The Auto planner uses the same dates.
           </span>
         </div>
         <label class="mb-3 flex cursor-pointer items-center gap-2">
           <input v-model="availability.enabled" type="checkbox" class="h-4 w-4 accent-emerald-600" />
-          <span class="text-xs font-bold text-slate-700">Respect my schedule</span>
-          <span class="text-[11px] text-slate-400">{{ scheduleSummary }}</span>
+          <span class="text-xs font-bold text-slate-700">Apply my dates</span>
+          <span class="text-[11px] text-slate-400">{{ datesSummary }}</span>
         </label>
-        <AvailabilityEditor v-model="availability.schedule" />
+        <AvailabilityEditor v-model="availability.schedule" mode="dates">
+          <template #dates-help>
+            Pick one date, or a from and to date for a vacation. A date's level applies to the whole day, read in the
+            time zone above.
+          </template>
+        </AvailabilityEditor>
       </div>
     </div>
   </section>
@@ -81,19 +100,35 @@
 
 <script setup lang="ts">
 /** Chain Finder's filters, collapsed by default: which numbers of ascensions to show, whether
- *  prestiges may wait for eggs (stores/chainFinder.ts `ascensionCounts`, `waitForEggs`), and the
- *  player's availability schedule (stores/availability.ts), which no prestige may start outside of. */
+ *  prestiges may wait for eggs (stores/chainFinder.ts `ascensionCounts`, `waitForEggs`), the loaded table's
+ *  week (read-only: lib/availability/SPLIT.md §3), and the player's dates (stores/availability.ts). */
 import { computed, ref } from 'vue';
 import AvailabilityEditor from '@/components/availability/AvailabilityEditor.vue';
 import { useAvailabilityStore } from '@/stores/availability';
 import { describeSchedule } from '@/lib/availability/describe';
+import { WEEK_HOURS, localDateOf } from '@/lib/availability/localTime';
+import { isTableAvailability, scheduleOfTableIn } from '@/buildTable/availability';
 import { ALL_COUNTS, MAX_ASCENSIONS, useChainFinderStore } from '@/stores/chainFinder';
 
 const store = useChainFinderStore();
 const availability = useAvailabilityStore();
 const open = ref(false);
-const scheduleOn = computed(() => !!availability.active);
-const scheduleSummary = computed(() => describeSchedule(availability.schedule));
+/** The loaded table's week in the player's zone, or null for a table built for always available. */
+const tableWeek = computed(() => {
+  const t = store.header?.availability;
+  return isTableAvailability(t) ? scheduleOfTableIn(t, availability.schedule.timezone) : null;
+});
+/** The player's dates from today on (earlier ones do nothing). */
+const upcomingDates = computed(() => {
+  const today = localDateOf(Date.now() / 1000, availability.schedule.timezone);
+  return Object.fromEntries(Object.entries(availability.schedule.dates).filter(([d]) => d >= today));
+});
+const scheduleOn = computed(() => availability.enabled && Object.keys(upcomingDates.value).length > 0);
+const datesSummary = computed(() =>
+  Object.keys(upcomingDates.value).length
+    ? describeSchedule({ ...availability.schedule, weekly: Array.from({ length: WEEK_HOURS }, () => 'all'), dates: upcomingDates.value })
+    : 'No dates set'
+);
 
 const counts = computed(() => new Set(store.ascensionCounts));
 function setCounts(list: number[]) {
@@ -115,7 +150,7 @@ const summary = computed(() => {
   const bits: string[] = [];
   if (countsFiltered.value) bits.push(store.ascensionCounts.length ? `ascensions ${store.ascensionCounts.join(', ')}` : 'no ascension counts');
   if (!store.waitForEggs) bits.push('no waiting for eggs');
-  if (scheduleOn.value) bits.push(scheduleSummary.value);
+  if (scheduleOn.value) bits.push(datesSummary.value);
   return bits.join(' · ');
 });
 </script>

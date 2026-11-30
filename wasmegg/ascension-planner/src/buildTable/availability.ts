@@ -19,7 +19,7 @@ import {
   type CompiledAvailability,
   type Level,
 } from '@/lib/availability/schedule';
-import { WEEK_HOURS } from '@/lib/availability/localTime';
+import { WEEK_HOURS, localTime, nextDate, weekdayOf } from '@/lib/availability/localTime';
 import type { SimulationContext } from '@/auto/types';
 import { REFERENCE_WEEK } from './cell';
 
@@ -53,6 +53,29 @@ export function tableAvailabilityOf(schedule: AvailabilitySchedule | null | unde
 export function scheduleOfTable(t: TableAvailability): AvailabilitySchedule {
   const s = openSchedule(PACIFIC);
   for (let h = 0; h < WEEK_HOURS; h++) s.weekly[h] = LEVEL[t.weekly[h]] ?? 'all';
+  return s;
+}
+
+/**
+ * A table's week read back in `tz`: 168 levels from local Monday 00:00, each hour read at its middle during the
+ * reference week (January: no clock change in most zones). The inverse of `tableAvailabilityOf` for the zone the
+ * week was painted in; another zone sees the same moments on its own clock.
+ */
+export function weekOfTable(t: TableAvailability, tz: string): Level[] {
+  const c = compileTableAvailability(t, REFERENCE_WEEK - 2 * 86400)!;
+  const weekly: Level[] = Array.from({ length: WEEK_HOURS }, () => 'all');
+  // The reference week's local dates (Monday 2027-01-11 to Sunday 2027-01-17).
+  let date = '2027-01-11';
+  for (let d = 0; d < 7; d++, date = nextDate(date)) {
+    for (let h = 0; h < 24; h++) weekly[weekdayOf(date) * 24 + h] = levelAt(c, localTime(date, `${String(h).padStart(2, '0')}:30`, tz));
+  }
+  return weekly;
+}
+
+/** A table's week as a schedule in `tz` (no dates), for showing it or handing it to the Auto planner. */
+export function scheduleOfTableIn(t: TableAvailability | undefined, tz: string): AvailabilitySchedule {
+  const s = openSchedule(tz);
+  if (t) s.weekly = weekOfTable(t, tz);
   return s;
 }
 

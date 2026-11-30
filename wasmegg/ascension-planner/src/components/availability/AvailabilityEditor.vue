@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-4">
     <!-- Brush and time zone -->
-    <div class="flex flex-wrap items-end justify-between gap-3">
+    <div v-if="mode !== 'dates' && !readonly" class="flex flex-wrap items-end justify-between gap-3">
       <div class="space-y-1.5">
         <span class="text-[9px] font-black text-slate-500 uppercase tracking-widest px-1">Paint hours as</span>
         <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Level to paint">
@@ -33,7 +33,7 @@
     </div>
 
     <!-- Presets -->
-    <div class="flex flex-wrap items-center gap-1.5">
+    <div v-if="mode !== 'dates' && !readonly" class="flex flex-wrap items-center gap-1.5">
       <button v-for="p in PRESETS" :key="p.label" type="button" class="preset-btn" @click="paintHours(p.hours, p.level)">
         + {{ p.label }}
       </button>
@@ -43,7 +43,7 @@
     </div>
 
     <!-- Week grid -->
-    <div class="overflow-x-auto">
+    <div v-if="mode !== 'dates'" class="overflow-x-auto">
       <div class="inline-grid select-none gap-px" :style="{ gridTemplateColumns: `2.25rem repeat(24, minmax(1.1rem, 1fr))` }">
         <span />
         <span
@@ -62,6 +62,7 @@
             class="h-6 rounded-sm transition-colors"
             style="touch-action: none"
             :class="cellClass(d * 24 + h - 1)"
+            :disabled="readonly"
             :aria-label="`${day} ${hourLabel(h - 1)}: ${labelOf(model.weekly[d * 24 + h - 1])}`"
             @pointerdown="startPaint(d * 24 + h - 1, $event)"
             @pointerenter="paint(d * 24 + h - 1)"
@@ -71,7 +72,12 @@
         </template>
       </div>
     </div>
-    <p class="text-[11px] text-slate-500">
+    <p v-if="mode !== 'dates' && readonly" class="text-[11px] text-slate-500">
+      Read in {{ zoneLabel }}.
+      <template v-if="restrictedHours">{{ counts.shift }} h a week shifts only, {{ counts.none }} h unavailable.</template>
+      <template v-else>Available every hour.</template>
+    </p>
+    <p v-else-if="mode !== 'dates'" class="text-[11px] text-slate-500">
       Click or drag to paint hours with the level above, read in {{ zoneLabel }}.
       <template v-if="restrictedHours">
         {{ counts.shift }} h a week shifts only, {{ counts.none }} h unavailable.
@@ -79,8 +85,20 @@
     </p>
 
     <!-- Dates -->
-    <div class="space-y-2">
-      <span class="block text-[9px] font-black text-slate-500 uppercase tracking-widest px-1">Specific dates</span>
+    <div v-if="mode !== 'hours'" class="space-y-2">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <span class="block text-[9px] font-black text-slate-500 uppercase tracking-widest px-1">Specific dates</span>
+        <label v-if="showTimezone && mode === 'dates'" class="space-y-1.5">
+          <span class="block text-[9px] font-black text-slate-500 uppercase tracking-widest px-1">Time zone</span>
+          <select
+            :value="model.timezone"
+            class="bg-white border border-slate-200 rounded-xl pl-3 pr-8 py-1.5 text-xs font-bold text-slate-700 outline-none focus:border-indigo-500/50 max-w-[16rem]"
+            @change="setTimezone(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="tz in zones" :key="tz.value" :value="tz.value">{{ tz.label }}</option>
+          </select>
+        </label>
+      </div>
       <div class="flex flex-wrap items-center gap-2">
         <input
           v-model="newDate"
@@ -123,7 +141,9 @@
         </li>
       </ul>
       <p class="text-[11px] text-slate-500">
-        Pick one date, or a from and to date for a vacation. A date's level applies to the whole day, on top of its weekly hours (the stricter wins).
+        <slot name="dates-help">
+          Pick one date, or a from and to date for a vacation. A date's level applies to the whole day, on top of its weekly hours (the stricter wins).
+        </slot>
       </p>
     </div>
   </div>
@@ -133,14 +153,22 @@
 /**
  * Edits an availability schedule (lib/availability/schedule.ts): a week of 24-hour rows painted with
  * one of three levels, plus whole dates. Reads no store, so any planner can mount it with v-model.
+ *
+ * `mode`: 'full' edits both (the Auto planner), 'hours' only the week (Table Builder), 'dates' only the dates
+ * (Chain Finder). `readonly` shows the week without painting (Chain Finder showing a table's week). Dates before
+ * today stay in the schedule but aren't listed: they no longer do anything.
  */
 import { computed, onUnmounted, ref } from 'vue';
-import { WEEK_HOURS } from '@/lib/availability/localTime';
+import { WEEK_HOURS, localDateOf } from '@/lib/availability/localTime';
 import type { AvailabilitySchedule, DateLevel, Level } from '@/lib/availability/schedule';
 import { dateRuns, datesBetween, MAX_RANGE_DAYS, type DateRun } from '@/lib/availability/dates';
 
 const model = defineModel<AvailabilitySchedule>({ required: true });
-withDefaults(defineProps<{ showTimezone?: boolean }>(), { showTimezone: true });
+const props = withDefaults(defineProps<{ showTimezone?: boolean; mode?: 'full' | 'hours' | 'dates'; readonly?: boolean }>(), {
+  showTimezone: true,
+  mode: 'full',
+  readonly: false,
+});
 
 const LEVEL_UI: { level: Level; label: string; cell: string }[] = [
   { level: 'all', label: 'Available', cell: 'bg-slate-100 border border-slate-200' },
@@ -201,6 +229,7 @@ const setTimezone = (timezone: string) => (model.value = { ...model.value, timez
  *  back to Available instead, so a second click undoes the first. */
 let painting: Level | null = null;
 function startPaint(h: number, event: PointerEvent) {
+  if (props.readonly) return;
   // Touch captures the pointer to the first cell; release it so the cells dragged over get pointerenter.
   (event.target as Element).releasePointerCapture?.(event.pointerId);
   painting = model.value.weekly[h] === brush.value ? 'all' : brush.value;
@@ -222,7 +251,9 @@ const newDateTo = ref('');
 const newDateLevel = ref<DateLevel>('none');
 /** The dates the Add button would add: the from date alone, or the whole range through the to date. */
 const toAdd = computed(() => (newDate.value ? datesBetween(newDate.value, newDateTo.value || newDate.value) : []));
-const runs = computed(() => dateRuns(model.value.dates));
+/** Today in the schedule's zone: runs ending before it are hidden. */
+const today = computed(() => localDateOf(Date.now() / 1000, model.value.timezone));
+const runs = computed(() => dateRuns(model.value.dates).filter(r => r.to >= today.value));
 function addDates() {
   if (!toAdd.value.length) return;
   const next = { ...model.value.dates };

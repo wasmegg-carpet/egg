@@ -4,7 +4,16 @@ import { openSchedule } from '@/lib/availability/schedule';
 import { buildsFrom, contextAt, prefixAt, startStateAt, tailTo, variantsFrom } from './cell';
 import { maxedBaseState, maxedContext } from './maxedAccount';
 import { hourStart, prefixSourceFor, SEED_HOURS } from './prefixReuse';
-import { allAvailable, availabilityKey, compileTableAvailability, scheduleOfTable, tableAvailabilityOf, withTableAvailability } from './availability';
+import {
+  allAvailable,
+  availabilityKey,
+  compileTableAvailability,
+  scheduleOfTable,
+  scheduleOfTableIn,
+  tableAvailabilityOf,
+  weekOfTable,
+  withTableAvailability,
+} from './availability';
 
 /** PLAN.md's test schedule, painted in Chicago. */
 function testSchedule() {
@@ -30,6 +39,23 @@ describe('table availability', () => {
     expect(t.timezone).toBe('America/Chicago');
     expect(availabilityKey(t)).toMatch(/^[0-9a-f]{8}$/);
     expect(tableAvailabilityOf(openSchedule('America/Chicago'))).toBeUndefined();
+  });
+
+  test('reads back in the zone it was painted in, exactly', () => {
+    expect(weekOfTable(t, 'America/Chicago')).toEqual(testSchedule().weekly);
+    const s = scheduleOfTableIn(t, 'America/Chicago');
+    expect(s.timezone).toBe('America/Chicago');
+    expect(s.dates).toEqual({});
+    expect(scheduleOfTableIn(undefined, 'Europe/London').weekly.every(l => l === 'all')).toBe(true);
+  });
+
+  test('reads back in another zone as the same moments on its own clock', () => {
+    // Chicago is 6 h behind London in January: Monday 09:00 Chicago (unavailable) is Monday 15:00 London.
+    const london = weekOfTable(t, 'Europe/London');
+    expect(london[15]).toBe('none');
+    expect(london[14]).toBe('all'); // 08:00 Chicago
+    // Sunday 22:00 Chicago (shifts only) is Monday 04:00 London: wraps into the next week.
+    expect(london[4]).toBe('shift');
   });
 
   test('reuses a prefix only across all-available windows', () => {
