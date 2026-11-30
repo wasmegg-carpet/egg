@@ -1,6 +1,6 @@
 # Availability, split: hours in tables, dates in Chain Finder
 
-Status: **design agreed**, 2026-11-30. No code yet. Builds on `PLAN.md` (phases 1–7, all done) and changes
+Status: **built**, 2026-11-30 (phases A–G on the `availability` branch; notes under §11 "As built"). Builds on `PLAN.md` (phases 1–7, all done) and changes
 some of its decisions (§9 below).
 
 ## 1. The problem
@@ -246,3 +246,6 @@ identical** (the pinned route-finder specs).
   re-run of the ascension was needed (the same argument as D). Spec: two Unavailable days hold a prestige;
   every egg laid, more than one egg gains, and the counts match Chain Finder's `spreadLaying` from the same
   start. The golden spec (no schedule) is unchanged.
+- **Review fix.** The shared store turns itself on when its schedule changes to a restricting one, which
+  would have switched on dates the search hadn't applied. `useAutoPlannerHandoff` now sets the schedule, lets
+  that watcher run, then sets `enabled`, and opens the tab after the store has saved.

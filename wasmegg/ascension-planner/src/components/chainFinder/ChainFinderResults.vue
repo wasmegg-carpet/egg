@@ -280,7 +280,7 @@ const openRoute = useAutoPlannerHandoff();
 
 /** The route loaded into the Auto Planner in a new tab, so this answer stays put. */
 function openInAutoPlanner(r: Route) {
-  openRoute(props.answer, r);
+  void openRoute(props.answer, r);
 }
 
 /** Prestiging now ends the ascension in progress: that is an ascension of its own (routeFinder.ts). */

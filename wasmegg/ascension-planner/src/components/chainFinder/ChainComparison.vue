@@ -355,7 +355,7 @@ const legBuild = (l: RouteLeg) =>
 const openRoute = useAutoPlannerHandoff();
 
 function openInAutoPlanner(r: Route) {
-  openRoute(props.answer, r);
+  void openRoute(props.answer, r);
 }
 
 const days = (seconds: number) => `${(seconds / 86400).toFixed(2)} days`;
