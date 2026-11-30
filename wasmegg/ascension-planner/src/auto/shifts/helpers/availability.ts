@@ -20,7 +20,8 @@ import { applyAction } from '../../../engine/apply';
 import { advanceAllowed, blockReasonAt, nextAllowedAt, type Level } from '@/lib/availability/schedule';
 import { computeTEEarned } from '../../te-thresholds';
 import type { AscensionSummary, EngineState, ShiftResult, SimulationContext } from '../../types';
-import { countTEThresholdsPassed } from '@/lib/truthEggs';
+import { countTEThresholdsPassed, getThresholdForTE } from '@/lib/truthEggs';
+import { solveTEDistributionForDeadline } from '../te-wait';
 import { advanceTimeWithBoundaries, type AdvanceTimeResult } from './advanceTime';
 import { applyShiftIfNeeded } from './actionHelpers';
 
@@ -166,6 +167,8 @@ export function plannedWait(state: EngineState, context: SimulationContext, cost
   return snap.offlineEarnings > 0 ? short / snap.offlineEarnings : planWait;
 }
 
+const ALL_VIRTUE_EGGS: VirtueEgg[] = ['curiosity', 'integrity', 'resilience', 'humility', 'kindness'];
+
 /**
  * The next prestige after an ascension that ends at `summary.endTime` (PLAN.md §5.6). A prestige
  * starts a build, so it waits for an 'all' moment; meanwhile the farm keeps laying on the egg it ended
@@ -189,9 +192,22 @@ export function holdNextPrestige(
     if (a.type === 'shift') egg = a.payload.toEgg;
   }
   if (!egg || !(summary.maxELR > 0)) return { startTime, chainFrom: summary, heldSeconds };
-  const laid = computeTEEarned(summary.eggsDelivered[egg] || 0, summary.maxELR, heldSeconds).finalEggsDelivered;
-  const eggsDelivered = { ...summary.eggsDelivered, [egg]: laid };
-  const finalTE = { ...summary.finalTE, [egg]: Math.max(summary.finalTE[egg] || 0, countTEThresholdsPassed(laid)) };
+  // The hold is known ahead, so the TE phase is planned to end at the prestige: the held time goes to the
+  // cheapest next TEs across the eggs, the rest part-way on the next in line, as an end-time override does and
+  // as Chain Finder spreads a wait (lib/availability/SPLIT.md §6, Q1).
+  const current = Object.fromEntries(ALL_VIRTUE_EGGS.map(e => [e, countTEThresholdsPassed(summary.eggsDelivered[e] || 0)])) as Record<VirtueEgg, number>;
+  const dist = solveTEDistributionForDeadline(current, summary.eggsDelivered, summary.maxELR, heldSeconds);
+  const eggsDelivered = { ...summary.eggsDelivered };
+  const finalTE = { ...summary.finalTE };
+  for (const e of ALL_VIRTUE_EGGS) {
+    if (dist.targets[e] > current[e]) eggsDelivered[e] = Math.max(eggsDelivered[e] || 0, getThresholdForTE(dist.targets[e]));
+    finalTE[e] = Math.max(finalTE[e] || 0, countTEThresholdsPassed(eggsDelivered[e] || 0));
+  }
+  if (dist.partial) eggsDelivered[dist.partial.egg] = Math.max(eggsDelivered[dist.partial.egg] || 0, dist.partial.eggsDelivered);
+  else if (!ALL_VIRTUE_EGGS.some(e => dist.targets[e] > current[e])) {
+    // Every egg at its cap: the eggs still land on the farm's egg, though they make no TE.
+    eggsDelivered[egg] = computeTEEarned(summary.eggsDelivered[egg] || 0, summary.maxELR, heldSeconds).finalEggsDelivered;
+  }
   return { startTime, chainFrom: { ...summary, eggsDelivered, finalTE }, heldSeconds };
 }
 

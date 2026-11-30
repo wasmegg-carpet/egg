@@ -12,6 +12,9 @@ import { localTime } from '@/lib/availability/localTime';
 import type { Action } from '@/types/actions/meta';
 import type { SimulationContext } from './types';
 import { holdNextPrestige, prestigeStartAt } from './shifts/helpers/availability';
+import { canonicalDelivered, EGG_ORDER, spreadLaying } from '@/lib/chainFinder/precomputedLeg';
+import { countTEThresholdsPassed } from '@/lib/truthEggs';
+import type { VirtueEgg } from '@/types';
 import { fastest, nextState, runStep, type StepVariant } from './simHarness';
 
 const CHI = 'America/Chicago';
@@ -182,6 +185,33 @@ describe('availability: chains hold the next prestige', () => {
     const a2 = fastest(runStep(nextState(next.chainFrom, base), c, next.startTime, next.chainFrom.endTE, 260));
     expectRespected(a2, c, next.startTime);
   }, 300_000);
+
+  test('a held prestige spreads its wait across the eggs, as Chain Finder does', () => {
+    // Two Unavailable days; the ascension ends an hour into the first.
+    const sched = openSchedule('America/Los_Angeles');
+    sched.dates['2027-03-01'] = 'none';
+    sched.dates['2027-03-02'] = 'none';
+    const end = localTime('2027-03-01', '01:00', 'America/Los_Angeles');
+    const c = { availability: compileAvailability(sched, end - 86400)! };
+    const eggs = canonicalDelivered(280);
+    const eggsDelivered = Object.fromEntries(EGG_ORDER.map((e, i) => [e, eggs[i]])) as Record<VirtueEgg, number>;
+    const finalTE = Object.fromEntries(EGG_ORDER.map((e, i) => [e, countTEThresholdsPassed(eggs[i])])) as Record<VirtueEgg, number>;
+    const maxELR = 4e12;
+    const summary = { endTime: end, eggsDelivered, finalTE, maxELR } as unknown as StepVariant['summary'];
+    const shift = { type: 'shift', payload: { toEgg: 'humility' } } as unknown as Action;
+    const next = holdNextPrestige(summary, [shift], c);
+    expect(next.startTime).toBe(localTime('2027-03-03', '00:00', 'America/Los_Angeles'));
+    const after = next.chainFrom.eggsDelivered;
+    const laid = EGG_ORDER.reduce((n, e) => n + (after[e] - eggsDelivered[e]), 0);
+    expect(laid / (maxELR * next.heldSeconds)).toBeCloseTo(1, 6);
+    // The same eggs as Chain Finder's spread from the same counts.
+    const cf = spreadLaying(eggs, maxELR, next.heldSeconds, EGG_ORDER.indexOf('humility'));
+    EGG_ORDER.forEach((e, i) => expect(after[e] / cf.delivered[i]).toBeCloseTo(1, 6));
+    // More than one egg gained, and never less TE than all on humility.
+    expect(EGG_ORDER.filter(e => after[e] > eggsDelivered[e]).length).toBeGreaterThan(1);
+    const te = (d: Record<VirtueEgg, number>) => EGG_ORDER.reduce((n, e) => n + countTEThresholdsPassed(d[e]), 0);
+    expect(te(after)).toBeGreaterThanOrEqual(te({ ...eggsDelivered, humility: eggsDelivered.humility + maxELR * next.heldSeconds }));
+  });
 
   test('no schedule: the prestige follows at once', () => {
     const v = { summary: { endTime: 1000 } } as unknown as StepVariant;

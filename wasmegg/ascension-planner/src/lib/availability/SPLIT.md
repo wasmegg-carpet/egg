@@ -185,7 +185,7 @@ identical** (the pinned route-finder specs).
 | D | "Most TE by time T" pricing; held legs use it (§6) | Specs: spread beats single-egg on a long hold; matches `solveTEDistributionForDeadline` on the same inputs  **Done.** |
 | E | Dates in the shift hold, merged schedule, fast-path guard (§7) | Specs: Unavailable date holds a shift, Shifts-only doesn't; no-date answers bit-identical  **Done.** |
 | F | Hand-off writes the shared store (§8) | A route with a custom table and two dates opens in AAP with the same schedule, and the TE at each prestige matches  **Done** (TE match not checked: see below). |
-| G | (Q1) AAP's own holds spread across eggs | Golden spec with no schedule unchanged; scenario spec for a held prestige |
+| G | (Q1) AAP's own holds spread across eggs | Golden spec with no schedule unchanged; scenario spec for a held prestige  **Done.** |
 
 ### As built
 
@@ -241,3 +241,8 @@ identical** (the pinned route-finder specs).
   with one Unavailable date, opened in AAP: the Auto planner shows "Shifts only 10 PM–6 AM daily · Unavailable
   9 AM–5 PM weekdays · 1 date". **Not checked:** that the Auto planner's TE at each prestige matches the route,
   since the test EID has no backup for it to generate from; that needs a real account.
+- **G.** `holdNextPrestige` spreads the held time with `solveTEDistributionForDeadline` (whole TEs to
+  thresholds, the remainder on the next egg in line) instead of laying it all on the last shift's egg. No
+  re-run of the ascension was needed (the same argument as D). Spec: two Unavailable days hold a prestige;
+  every egg laid, more than one egg gains, and the counts match Chain Finder's `spreadLaying` from the same
+  start. The golden spec (no schedule) is unchanged.
