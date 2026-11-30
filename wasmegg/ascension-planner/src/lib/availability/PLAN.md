@@ -1,6 +1,8 @@
 # Availability (work/sleep hours and blackout dates): plan
 
 Status: **design agreed**, 2026-11-22. No code yet. Decisions are in §9.
+Follow-up (2026-11-30, agreed): `SPLIT.md` moves weekly hours into tables and dates into Chain Finder, and
+changes parts of §6–§7.
 
 ## 1. The idea
 
