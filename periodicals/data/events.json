@@ -30006,6 +30006,15 @@
     "ultra": false
   },
   {
+    "endTimestamp": 1796058000,
+    "id": "ultra-11-29",
+    "message": "3x FUELING!",
+    "multiplier": 3,
+    "startTimestamp": 1795971600,
+    "type": "mission-fuel",
+    "ultra": true
+  },
+  {
     "endTimestamp": 1796144400,
     "id": "event-11-29-2",
     "message": "DOUBLE CAPACITY!",
@@ -30015,12 +30024,12 @@
     "ultra": false
   },
   {
-    "endTimestamp": 1796058000,
-    "id": "ultra-11-29",
-    "message": "3x FUELING!",
-    "multiplier": 3,
-    "startTimestamp": 1795971600,
-    "type": "mission-fuel",
-    "ultra": true
+    "endTimestamp": 1796144400,
+    "id": "event-11-30",
+    "message": "2x EARNINGS!",
+    "multiplier": 2,
+    "startTimestamp": 1796058000,
+    "type": "earnings-boost",
+    "ultra": false
   }
 ]
