@@ -5,7 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import { getLocalTimestampInTimezone, PACIFIC_TIMEZONE } from 'lib/planners/events';
 import { countTEThresholdsPassed } from '@/lib/truthEggs';
-import { canonicalDelivered, EGG_ORDER, pacificHourOfWeek, spreadLaying, type BuildParams } from './precomputedLeg';
+import { canonicalDelivered, EGG_ORDER, pacificHourOfWeek, spreadLaying, sweepTails, tailTo, type BuildParams } from './precomputedLeg';
+import { compileTableAvailability } from '@/buildTable/availability';
+import { blockedThrough, levelAt } from '@/lib/availability/schedule';
+import { nextDate } from '@/lib/availability/localTime';
 import { solveTEDistributionForDeadline } from '@/auto/shifts/te-wait';
 import type { VirtueEgg } from '@/types';
 import {
@@ -171,4 +174,72 @@ describe('a search with blackout dates', () => {
     expect(b.best!.chain).toEqual(a.best!.chain);
     expect(b.best!.end).toBe(a.best!.end);
   }, 120_000);
+});
+
+describe('dates in the TE phase', () => {
+  const start = pt('2026-11-23', '09:00');
+  const b = table.lookup(250, pacificHourOfWeek(start))![0];
+  const plain = tailTo(b, 330)!;
+  const plainSweep = sweepTails(b, 360, 0, 251);
+  /** The Pacific date halfway through the TE phase of the tail to 330. */
+  const midDate = new Intl.DateTimeFormat('en-CA', { timeZone: PACIFIC_TIMEZONE }).format(
+    (start + b.waitStart + (plain.seconds - b.waitStart) / 2) * 1000
+  );
+  const sched = (dates: Record<string, 'none' | 'shift'>) => ({
+    availability: compileTableAvailability(undefined, start, { timezone: PACIFIC_TIMEZONE, dates })!,
+    start,
+  });
+
+  it('lays dates over a schedule in their own zone, and keeps them as it grows', () => {
+    const c = compileTableAvailability(undefined, start, { timezone: 'America/Chicago', dates: { '2026-12-25': 'none', '2026-12-26': 'shift' } })!;
+    expect(c.weekOpen).toBe(true);
+    const xmas = getLocalTimestampInTimezone('2026-12-25', '12:00', 'America/Chicago');
+    expect(levelAt(c, xmas)).toBe('none');
+    expect(levelAt(c, xmas + 86400)).toBe('shift');
+    expect(levelAt(c, xmas + 2 * 86400)).toBe('all');
+    // A date past the first layout is there once it's asked for.
+    const far = compileTableAvailability(undefined, start, { timezone: 'America/Chicago', dates: { '2028-01-05': 'none' } })!;
+    expect(blockedThrough(far, getLocalTimestampInTimezone('2028-02-01', '00:00', 'America/Chicago'), 'shift')).toHaveLength(1);
+    expect(compileTableAvailability(undefined, start)).toBeUndefined();
+  });
+
+  it('holds shifts on Unavailable dates, like the Auto planner', () => {
+    // Sixty days from the midpoint: the TE phase changes egg in there at least once.
+    const away: Record<string, 'none'> = {};
+    let d = midDate;
+    for (let i = 0; i < 60; i++, d = nextDate(d)) away[d] = 'none';
+    const held = tailTo(b, 330, 0, sched(away))!;
+    expect(held).toBeTruthy();
+    expect(held.seconds).not.toBe(plain.seconds);
+    const sw = sweepTails(b, 360, 0, 251, sched(away));
+    expect(sw.seconds[330 - sw.from]).toBe(held.seconds);
+  });
+
+  it("doesn't hold shifts on a Shifts-only date, or on a date the tail never reaches (the plain tail, exactly)", () => {
+    expect(tailTo(b, 330, 0, sched({ [midDate]: 'shift' }))).toEqual(plain);
+    expect(tailTo(b, 330, 0, sched({ '2029-06-01': 'none' }))).toEqual(plain);
+    const sw = sweepTails(b, 360, 0, 251, sched({ '2029-06-01': 'none' }));
+    expect(Array.from(sw.seconds)).toEqual(Array.from(plainSweep.seconds));
+  });
+});
+
+describe('a search on a table with no week, with a vacation', () => {
+  it('holds builds and shifts for it, at about the cost of a plain search', () => {
+    const start = pt('2026-10-22', '01:30');
+    const base = { startTE: 226, start, final: 490, maxAscensions: 6 };
+    const away: Record<string, 'none'> = {};
+    let d = '2027-03-01';
+    for (let i = 0; i < 10; i++, d = nextDate(d)) away[d] = 'none';
+    const dates = mergeBlocked(Object.keys(away).map(day));
+    const tableSchedule = compileTableAvailability(undefined, start, { timezone: PACIFIC_TIMEZONE, dates: away })!;
+    const t0 = performance.now();
+    const plain = findRoutes(table.lookup, base);
+    const t1 = performance.now();
+    const found = findRoutes(table.lookup, { ...base, avoid: dates, dates, tableSchedule });
+    const t2 = performance.now();
+    expect(found.best).toBeTruthy();
+    expect(found.best!.end).toBeGreaterThanOrEqual(plain.best!.end - 86400);
+    for (const l of found.best!.legs) expect(dates.every(([a, b]) => l.start < a || l.start >= b)).toBe(true);
+    console.log(`[vacation search] ${(t2 - t1).toFixed(0)} ms (plain ${(t1 - t0).toFixed(0)} ms)`);
+  });
 });

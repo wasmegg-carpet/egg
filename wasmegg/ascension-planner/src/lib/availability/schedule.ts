@@ -85,19 +85,34 @@ export interface CompiledAvailability {
   belowAll: Blocked;
   /** Times where the level is below 'shift' ('none'): nothing at all. */
   belowShift: Blocked;
+  /** Dates read in another zone than `schedule`'s, laid on top (the stricter wins): Chain Finder's player
+   *  dates over a table's Pacific week (lib/availability/SPLIT.md §7). */
+  overlay?: DateOverlay;
+  /** Every weekly hour is Available: only dates restrict (a table built for always available, with dates). */
+  weekOpen: boolean;
 }
 
-function layOut(schedule: AvailabilitySchedule, from: number, days: number): CompiledAvailability {
+/** Whole dates in their own zone, laid over a schedule (`CompiledAvailability.overlay`). */
+export interface DateOverlay {
+  timezone: string;
+  dates: Record<string, DateLevel>;
+}
+
+function layOut(schedule: AvailabilitySchedule, from: number, days: number, overlay?: DateOverlay): CompiledAvailability {
   const { timezone: tz, weekly, dates } = schedule;
   const all = Object.keys(dates);
   const none = all.filter(d => dates[d] === 'none');
+  const extraAll = overlay ? daySpans(Object.keys(overlay.dates), overlay.timezone) : [];
+  const extraNone = overlay ? daySpans(Object.keys(overlay.dates).filter(d => overlay.dates[d] === 'none'), overlay.timezone) : [];
   return {
     schedule,
     from,
     // weeklySpans covers from the day before `from` to `days + 1` after; only promise `days`.
     to: from + days * 86400,
-    belowAll: mergeBlocked([...weeklySpans(h => weekly[h] !== 'all', tz, from, days), ...daySpans(all, tz)]),
-    belowShift: mergeBlocked([...weeklySpans(h => weekly[h] === 'none', tz, from, days), ...daySpans(none, tz)]),
+    belowAll: mergeBlocked([...weeklySpans(h => weekly[h] !== 'all', tz, from, days), ...daySpans(all, tz), ...extraAll]),
+    belowShift: mergeBlocked([...weeklySpans(h => weekly[h] === 'none', tz, from, days), ...daySpans(none, tz), ...extraNone]),
+    ...(overlay && Object.keys(overlay.dates).length ? { overlay } : {}),
+    weekOpen: weekly.every(l => l === 'all'),
   };
 }
 
@@ -108,10 +123,12 @@ function layOut(schedule: AvailabilitySchedule, from: number, days: number): Com
 export function compileAvailability(
   schedule: AvailabilitySchedule | null | undefined,
   from: number,
-  days = DEFAULT_DAYS
+  days = DEFAULT_DAYS,
+  overlay?: DateOverlay
 ): CompiledAvailability | undefined {
-  if (!schedule || isUnrestricted(schedule)) return undefined;
-  return layOut(schedule, from, days);
+  const withOverlay = !!overlay && Object.keys(overlay.dates).length > 0;
+  if (!withOverlay && (!schedule || isUnrestricted(schedule))) return undefined;
+  return layOut(schedule ?? openSchedule(overlay!.timezone), from, days, withOverlay ? overlay : undefined);
 }
 
 /** Make `c` reach `t` (and a margin past it), laying out more weeks in place when it doesn't. Spans are
@@ -119,10 +136,16 @@ export function compileAvailability(
 function ensureCovers(c: CompiledAvailability, t: number): void {
   if (t < c.to - 14 * 86400) return;
   const days = Math.ceil((Math.max(t, c.to) - c.from) / 86400) + DEFAULT_DAYS;
-  const grown = layOut(c.schedule, c.from, days);
+  const grown = layOut(c.schedule, c.from, days, c.overlay);
   c.to = grown.to;
   c.belowAll = grown.belowAll;
   c.belowShift = grown.belowShift;
+}
+
+/** The spans that block what `need` asks for, laid out at least as far as `t`. */
+export function blockedThrough(c: CompiledAvailability, t: number, need: Level): Blocked {
+  ensureCovers(c, t);
+  return blockedFor(c, need) ?? [];
 }
 
 /** The spans that block what `need` asks for. */

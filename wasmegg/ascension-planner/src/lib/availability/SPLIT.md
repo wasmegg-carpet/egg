@@ -183,7 +183,7 @@ identical** (the pinned route-finder specs).
 | B | Editor modes and page split (§3); remove `scheduleWarnings`; read-only week in the player's zone | Component spec for each mode; Chain Finder shows a custom table's week correctly in a non-Pacific zone  **Done.** |
 | C | Build windows vs dates, per build option; prestige waits until a build fits (§5) | Specs: build crossing a date rejected, short option passes where long fails, last prestige unchecked, bound reached  **Done.** |
 | D | "Most TE by time T" pricing; held legs use it (§6) | Specs: spread beats single-egg on a long hold; matches `solveTEDistributionForDeadline` on the same inputs  **Done.** |
-| E | Dates in the shift hold, merged schedule, fast-path guard (§7) | Specs: Unavailable date holds a shift, Shifts-only doesn't; no-date answers bit-identical |
+| E | Dates in the shift hold, merged schedule, fast-path guard (§7) | Specs: Unavailable date holds a shift, Shifts-only doesn't; no-date answers bit-identical  **Done.** |
 | F | Hand-off writes the shared store (§8) | A route with a custom table and two dates opens in AAP with the same schedule, and the TE at each prestige matches |
 | G | (Q1) AAP's own holds spread across eggs | Golden spec with no schedule unchanged; scenario spec for a held prestige |
 
@@ -225,3 +225,11 @@ identical** (the pinned route-finder specs).
   tests that asserted one-egg crediting now check the spread. Limit: the spread assumes the player can shift
   whenever the plan needs, even during the table's Unavailable hours inside a long wait; the error is at most
   one egg's share of that stretch.
+- **E.** `CompiledAvailability.overlay` (dates in their own zone over a schedule in another; `ensureCovers`
+  keeps them as it grows) and `weekOpen`. `compileTableAvailability(t, from, dates?)` takes the player's
+  Unavailable dates (`unavailableDates` in the store; Shifts-only dates don't hold shifts, so they're left
+  out). With a week-less (store) table, `tailTo` / `sweepTails` use the plain tail unless it reaches an
+  Unavailable stretch (`datesMiss`), and `datesSweep` works the scheduled tail out only for the targets that
+  do, so answers with no dates in reach are the old ones bit for bit. Cost: a 10-day vacation four months into
+  a 6-ascension search took ~2.5 s against ~0.7 s plain, because most tails really cross it; searches without
+  dates are unchanged.

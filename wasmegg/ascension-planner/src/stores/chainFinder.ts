@@ -7,7 +7,7 @@
  */
 import { compileTableAvailability, scheduleOfTable, type TableAvailability } from '@/buildTable/availability';
 import { useAvailabilityStore } from '@/stores/availability';
-import { compileAvailability, type AvailabilitySchedule } from '@/lib/availability/schedule';
+import { compileAvailability, type AvailabilitySchedule, type DateOverlay } from '@/lib/availability/schedule';
 import { HOURS_HORIZON_DAYS, WEEK_HOURS } from '@/lib/availability/localTime';
 import { mergeBlocked } from '@/lib/availability/spans';
 import { defineStore } from 'pinia';
@@ -195,6 +195,12 @@ export function datesOnly(schedule: AvailabilitySchedule | null): AvailabilitySc
 export function datesBlocked(dates: AvailabilitySchedule | null, from: number): Blocked {
   const d = datesOnly(dates);
   return d ? compileAvailability(d, from - 86400, HOURS_HORIZON_DAYS)!.belowAll : [];
+}
+
+/** The player's Unavailable dates (the ones that hold shifts too), in their zone, or undefined when none. */
+export function unavailableDates(dates: AvailabilitySchedule | null): DateOverlay | undefined {
+  const none = Object.entries(dates?.dates ?? {}).filter(([, l]) => l === 'none');
+  return dates && none.length ? { timezone: dates.timezone, dates: Object.fromEntries(none) as Record<string, 'none'> } : undefined;
 }
 
 /** The spans no prestige may start in, for a plan starting at `from`: every time the table's week or the
@@ -789,6 +795,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     const dates = anyBlocks(asked.blocks) ? activeDates.value : null;
     const avoid = blockedSpans(header.value?.availability, dates, asked.start);
     const dateSpans = datesBlocked(dates, asked.start);
+    const tableSchedule = compileTableAvailability(header.value?.availability, asked.start, unavailableDates(dates));
     const options: InstantAnswer['options'] = {
       startTE: asked.startTE,
       start: asked.start,
@@ -804,8 +811,9 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       ...(cont && current.value ? { contEgg: EGG_ORDER.indexOf(current.value.egg) } : {}),
       ...(asked.waitForEggs ? { waitForEggs: true } : {}),
       ...(asked.earningsShift > 0 ? { earningsShift: asked.earningsShift } : {}),
-      // A table built for a schedule times its TE-phase shifts by it (the table's own, not the player's).
-      ...(header.value?.availability ? { tableSchedule: compileTableAvailability(header.value.availability, asked.start) } : {}),
+      // A table built for a schedule times its TE-phase shifts by it (the table's own week, not the player's),
+      // and the player's Unavailable dates hold them too (lib/availability/SPLIT.md §7).
+      ...(tableSchedule ? { tableSchedule } : {}),
     };
     const requestId = nextRequestId++;
     status.value = 'running';

@@ -14,7 +14,8 @@
 import { getTimezoneOffsetAt, PACIFIC_TIMEZONE } from 'lib/planners/events';
 import { TE_BREAKPOINTS } from '@/lib/truthEggs';
 import type { BuildParams } from '@/buildTable/cell';
-import { nextAllowedAt, type CompiledAvailability } from '@/lib/availability/schedule';
+import { blockedThrough, nextAllowedAt, type CompiledAvailability } from '@/lib/availability/schedule';
+import { spanIndexAt } from '@/lib/availability/spans';
 import type { VirtueEgg } from '@/types';
 
 export type { BuildParams };
@@ -81,6 +82,11 @@ export function rebase(b: BuildParams, te: number, delivered: number[]): BuildPa
  * sale's end that much sooner.
  */
 export function tailTo(p: BuildParams, target: number, lateBy = 0, sched?: TailSchedule): Tail | null {
+  if (sched && sched.availability.weekOpen) {
+    // Only the player's dates hold shifts: the plain tail, unless it reaches an Unavailable date (SPLIT.md §7).
+    const plain = tailTo(p, target, lateBy);
+    if (!plain || datesMiss(p, sched, plain.seconds)) return plain;
+  }
   if (sched) return scheduledTail(p, target, lateBy, sched);
   // `sweepTails` for the one target, without its arrays: the same steps in the same order, so the
   // same numbers to the bit (precomputedLeg.spec.ts). The route finder's hold pass prices many.
@@ -297,6 +303,7 @@ export interface TailSweep {
  * first m go to kindness, and the other four take the first TEs of the same order without kindness.
  */
 export function sweepTails(p: BuildParams, top: number, lateBy = 0, lowest?: number, sched?: TailSchedule): TailSweep {
+  if (sched && sched.availability.weekOpen) return datesSweep(p, top, lateBy, lowest, sched);
   if (sched) return scheduledSweep(p, top, lateBy, lowest, sched);
   const d = p.delivered;
   const c = [0, 0, 0, 0, 0];
@@ -423,6 +430,65 @@ export function sweepTails(p: BuildParams, top: number, lateBy = 0, lowest?: num
  * shortcuts above don't hold: each target runs the simulator-matched `tailTo` of buildTable/cell.ts
  * (buildTable/availability.spec.ts checks it against runAscension).
  */
+/**
+ * Whether a tail of `seconds` from `sched.start` ends before the first Unavailable stretch after its build
+ * (`waitStart`), when its schedule holds for nothing but dates: then no shift is held, and the plain tail is
+ * exactly the answer (the fast path, with every answer it gave before dates existed).
+ */
+function datesMiss(p: BuildParams, sched: TailSchedule, seconds: number): boolean {
+  const from = sched.start + Math.max(0, p.waitStart);
+  const end = sched.start + seconds;
+  if (!(end > from)) return true;
+  const blocked = blockedThrough(sched.availability, end, 'shift');
+  // The first stretch that ends after the build is done: is it past the tail's end?
+  let i = Math.max(0, spanIndexAt(from, blocked));
+  while (i < blocked.length && blocked[i][1] <= from) i++;
+  return i >= blocked.length || blocked[i][0] >= end;
+}
+
+/**
+ * `sweepTails` when only the player's dates hold shifts: the plain sweep, with the scheduled tail worked out
+ * only for the targets whose plain tail reaches an Unavailable date (the rest can't be held, so they're exact).
+ */
+function datesSweep(p: BuildParams, top: number, lateBy: number, lowest: number | undefined, sched: TailSchedule): TailSweep {
+  const plain = sweepTails(p, top, lateBy, lowest);
+  const n = plain.seconds.length;
+  let last = 0;
+  for (let i = 0; i < n; i++) if (plain.seconds[i] > last) last = plain.seconds[i];
+  if (datesMiss(p, sched, last)) return plain;
+  const seconds = Float64Array.from(plain.seconds);
+  const endTE = Int16Array.from(plain.endTE);
+  const ends = new Float64Array(5 * n);
+  const tmp = [0, 0, 0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    plain.deliveredInto(i, tmp);
+    for (let e = 0; e < 5; e++) ends[i * 5 + e] = tmp[e];
+  }
+  let now = 0;
+  for (let e = 0; e < 5; e++) now += countTE(p.delivered[e] || 0);
+  const tails = scheduledTails(p, lateBy, sched, plain.to - now);
+  for (let i = 0; i < n; i++) {
+    // NaN (can't be reached) stays: holds only lay more eggs on an egg already counted.
+    if (Number.isNaN(plain.seconds[i]) || datesMiss(p, sched, plain.seconds[i])) continue;
+    const t = tails(plain.from + i);
+    if (!t) {
+      seconds[i] = NaN;
+      continue;
+    }
+    seconds[i] = t.seconds;
+    endTE[i] = t.endTE;
+    for (let e = 0; e < 5; e++) ends[i * 5 + e] = t.delivered[e];
+  }
+  return {
+    from: plain.from,
+    to: plain.to,
+    seconds,
+    endTE,
+    deliveredInto: deliveredFrom(ends),
+    bytes: SWEEP_OVERHEAD + seconds.byteLength + endTE.byteLength + ends.byteLength,
+  };
+}
+
 export interface TailSchedule {
   availability: CompiledAvailability;
   start: number;

@@ -17,6 +17,7 @@ import {
   openSchedule,
   type AvailabilitySchedule,
   type CompiledAvailability,
+  type DateOverlay,
   type Level,
 } from '@/lib/availability/schedule';
 import { WEEK_HOURS, localTime, nextDate, weekdayOf } from '@/lib/availability/localTime';
@@ -85,9 +86,14 @@ export function isTableAvailability(v: unknown): v is TableAvailability {
   return !!t && typeof t.weekly === 'string' && t.weekly.length === WEEK_HOURS && /^[012]+$/.test(t.weekly) && typeof t.timezone === 'string';
 }
 
-/** The table's schedule laid out from just before the reference week (it extends itself on demand). */
-export function compileTableAvailability(t: TableAvailability | undefined, from = REFERENCE_WEEK): CompiledAvailability | undefined {
-  return t ? compileAvailability(scheduleOfTable(t), from - 86400) : undefined;
+/** The table's schedule laid out from just before `from` (it extends itself on demand), with the player's
+ *  `dates` (in their own zone) on top when given: Chain Finder's tails hold shifts for both (SPLIT.md §7). */
+export function compileTableAvailability(
+  t: TableAvailability | undefined,
+  from = REFERENCE_WEEK,
+  dates?: DateOverlay
+): CompiledAvailability | undefined {
+  return compileAvailability(t ? scheduleOfTable(t) : null, from - 86400, undefined, dates);
 }
 
 /** `context` simulating with the table's schedule (unchanged without one). */
