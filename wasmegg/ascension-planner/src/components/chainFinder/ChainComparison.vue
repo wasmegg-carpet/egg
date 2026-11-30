@@ -264,7 +264,7 @@ import RouteChain from './RouteChain.vue';
 import { lastTE, type Route, type RouteLeg } from '@/lib/chainFinder/routeFinder';
 import { comparePlans, deltaDays, speedStory, type PlanComparison } from '@/lib/chainFinder/chainComparison';
 import { chainGaps } from '@/lib/chainFinder/chainSpace';
-import { handoffUrl, routeToHandoff } from '@/lib/chainFinder/autoPlannerHandoff';
+import { useAutoPlannerHandoff } from '@/composables/useAutoPlannerHandoff';
 import { formatUnixToDateInput } from '@/lib/format';
 import { SHOW_LIMIT, useChainFinderStore, type Comparison, type InstantAnswer } from '@/stores/chainFinder';
 
@@ -352,8 +352,10 @@ const legBuild = (l: RouteLeg) =>
       : 'continue'
     : `${l.sales}-sale${l.tier13 ? ' + T13' : ''}${l.waited ? ` · wait ${Math.round(l.waited / 3600)}h` : ''}`;
 
+const openRoute = useAutoPlannerHandoff();
+
 function openInAutoPlanner(r: Route) {
-  window.open(handoffUrl(routeToHandoff(props.answer, r)), '_blank', 'noopener');
+  openRoute(props.answer, r);
 }
 
 const days = (seconds: number) => `${(seconds / 86400).toFixed(2)} days`;

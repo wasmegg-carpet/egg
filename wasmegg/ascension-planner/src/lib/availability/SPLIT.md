@@ -184,7 +184,7 @@ identical** (the pinned route-finder specs).
 | C | Build windows vs dates, per build option; prestige waits until a build fits (§5) | Specs: build crossing a date rejected, short option passes where long fails, last prestige unchecked, bound reached  **Done.** |
 | D | "Most TE by time T" pricing; held legs use it (§6) | Specs: spread beats single-egg on a long hold; matches `solveTEDistributionForDeadline` on the same inputs  **Done.** |
 | E | Dates in the shift hold, merged schedule, fast-path guard (§7) | Specs: Unavailable date holds a shift, Shifts-only doesn't; no-date answers bit-identical  **Done.** |
-| F | Hand-off writes the shared store (§8) | A route with a custom table and two dates opens in AAP with the same schedule, and the TE at each prestige matches |
+| F | Hand-off writes the shared store (§8) | A route with a custom table and two dates opens in AAP with the same schedule, and the TE at each prestige matches  **Done** (TE match not checked: see below). |
 | G | (Q1) AAP's own holds spread across eggs | Golden spec with no schedule unchanged; scenario spec for a held prestige |
 
 ### As built
@@ -233,3 +233,11 @@ identical** (the pinned route-finder specs).
   do, so answers with no dates in reach are the old ones bit for bit. Cost: a 10-day vacation four months into
   a 6-ascension search took ~2.5 s against ~0.7 s plain, because most tails really cross it; searches without
   dates are unchanged.
+- **F.** The answer records the table's week (`InstantAnswer.tableWeek`); `handoffSchedule` (spec'd) sets the
+  shared schedule's week to it in the player's zone (all Available for a store table), keeps the player's dates,
+  and turns it on when the dates were applied or the week restricts. `useAutoPlannerHandoff` does it before
+  either "Open in AAP" button opens the route; the button's note says so. Result wording now says builds wait
+  for "your week and dates". In the browser (local cloud, test EID): searched 200→280 on the scheduled table
+  with one Unavailable date, opened in AAP: the Auto planner shows "Shifts only 10 PM–6 AM daily · Unavailable
+  9 AM–5 PM weekdays · 1 date". **Not checked:** that the Auto planner's TE at each prestige matches the route,
+  since the test EID has no backup for it to generate from; that needs a real account.

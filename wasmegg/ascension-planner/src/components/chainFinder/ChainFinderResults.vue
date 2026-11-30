@@ -134,7 +134,7 @@
                   <span class="font-bold text-slate-800">{{ answer.inProgress!.claimedTE }} → {{ route.legs[0].from }}</span>:
                   end your current ascension
                   <template v-if="route.legs[0].waited">{{ wait(route.legs[0]) }} after reaching {{ route.legs[0].from }} TE</template>
-                  <template v-else>{{ route.legs[0].held ? 'once your blocked dates or hours are past' : 'now' }}</template>, claiming
+                  <template v-else>{{ route.legs[0].held ? 'once a build fits your week and dates' : 'now' }}</template>, claiming
                   {{ route.legs[0].from - answer.inProgress!.claimedTE }} pending TE ({{ show(route.legs[0].start) }})
                 </li>
                 <li v-for="(leg, i) in route.legs" :key="i" class="flex gap-1">
@@ -165,7 +165,7 @@
                     </span>
                     <span v-if="!leg.continued && (leg.held || i === 0)" class="block">
                       <template v-if="i === 0 && endsInProgress(route)">the fresh build</template>
-                      <template v-else-if="leg.held">prestige waited for your blocked dates or hours</template>
+                      <template v-else-if="leg.held">prestige waited until a build fit your week and dates</template>
                       <template v-else-if="i === 0">{{ answer.hypothetical ? 'prestige' : 'prestige now' }}</template>
                     </span>
                   </span>
@@ -180,7 +180,9 @@
                   Open in AAP ↗
                 </button>
                 <span class="text-[10px] text-slate-400">
-                  New tab: these targets, start, waits and builds{{ answer.siloMode ? ', silo mode on' : '' }}
+                  New tab: these targets, start, waits and builds{{ answer.siloMode ? ', silo mode on' : '' }}. Sets the
+                  Auto planner's weekly hours to {{ answer.tableWeek ? "this table's week" : 'always available (this table’s)' }},
+                  keeping your dates
                 </span>
               </div>
               <div class="ml-5 mt-2 flex flex-wrap items-center gap-2">
@@ -218,7 +220,7 @@ import type { AvailabilitySchedule } from '@/lib/availability/schedule';
 import { lastTE, type Route, type RouteLeg } from '@/lib/chainFinder/routeFinder';
 import { MAX_ASCENSIONS, useChainFinderStore, type InstantAnswer } from '@/stores/chainFinder';
 import { formatDuration, formatNumber } from '@/lib/format';
-import { handoffUrl, routeToHandoff } from '@/lib/chainFinder/autoPlannerHandoff';
+import { useAutoPlannerHandoff } from '@/composables/useAutoPlannerHandoff';
 
 const props = defineProps<{ answer: InstantAnswer }>();
 const store = useChainFinderStore();
@@ -250,7 +252,8 @@ const filterNote = computed(() => {
   if (store.ascensionCounts.length < MAX_ASCENSIONS && store.ascensionCounts.length)
     bits.push(`Showing ${countsText.value} ascensions`);
   const key = props.answer.blocks.availability;
-  if (key) bits.push(`no prestige outside your available time (${describeSchedule(JSON.parse(key) as AvailabilitySchedule)})`);
+  if (key) bits.push(`no build runs into your dates (${describeSchedule(JSON.parse(key) as AvailabilitySchedule)})`);
+  if (props.answer.tableWeek) bits.push("builds, shifts and prestiges keep to this table's week");
   const text = bits.join('; ');
   return text ? `${text[0].toUpperCase()}${text.slice(1)}.` : '';
 });
@@ -273,9 +276,11 @@ function toggle(k: number) {
   else open.add(k);
 }
 
+const openRoute = useAutoPlannerHandoff();
+
 /** The route loaded into the Auto Planner in a new tab, so this answer stays put. */
 function openInAutoPlanner(r: Route) {
-  window.open(handoffUrl(routeToHandoff(props.answer, r)), '_blank', 'noopener');
+  openRoute(props.answer, r);
 }
 
 /** Prestiging now ends the ascension in progress: that is an ascension of its own (routeFinder.ts). */
@@ -299,7 +304,7 @@ function firstStepText(r: Route): string {
   const l = r.legs[0];
   if (l.waited)
     return `keep your current farm laying until ${wait(l)} after reaching ${l.from} TE, then prestige (the build starts ${show(l.start)}).`;
-  if (l.held) return `prestige once your blocked dates or hours are past (the build starts ${show(l.start)}).`;
+  if (l.held) return `prestige once a build fits your week and dates (the build starts ${show(l.start)}).`;
   return l.continued
     ? `continue your current ascension${continuedBuild(l)} to ${l.to} TE (${show(l.end)})${r.legs.length > 1 ? ', then prestige' : ''}.`
     : `${props.answer.hypothetical ? 'prestige' : 'prestige now'} (the build starts ${show(l.start)}).`;

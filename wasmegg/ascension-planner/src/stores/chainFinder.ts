@@ -106,6 +106,9 @@ export function defaultDeadline(now = Date.now() / 1000): number {
 /** The answer and what it was asked for, so the results keep showing the question they answer. */
 export interface InstantAnswer {
   found: FoundRoutes;
+  /** The loaded table's week (header `availability`) when it was built for one: the Auto planner gets it with
+   *  the route (lib/chainFinder/autoPlannerHandoff.ts `handoffSchedule`). */
+  tableWeek?: TableAvailability;
   ms: number;
   mode: ChainFinderTargetMode;
   startTE: number;
@@ -777,6 +780,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     // table's canonical share.
     const delivered = fromSave.value ? saveDelivered.value : null;
     const asked: Omit<InstantAnswer, 'found' | 'ms' | 'options'> = {
+      ...(header.value?.availability ? { tableWeek: header.value.availability } : {}),
       mode: mode.value,
       startTE: te,
       start: startAt(now),

@@ -16,6 +16,9 @@ import { EGG_ORDER } from './precomputedLeg';
 import type { InstantAnswer } from '@/stores/chainFinder';
 import type { VariantKey } from '@/stores/autoPlanner';
 import type { VirtueEgg } from '@/types';
+import { scheduleOfTableIn } from '@/buildTable/availability';
+import type { AvailabilitySchedule } from '@/lib/availability/schedule';
+import { WEEK_HOURS } from '@/lib/availability/localTime';
 
 export interface ChainHandoff {
   /** Target TE of each ascension. */
@@ -124,4 +127,21 @@ export function searchWithoutHandoff(search: string): string {
   params.delete(PARAM);
   const out = params.toString();
   return out ? `?${out}` : '';
+}
+
+/**
+ * The shared schedule the Auto planner should have for a route (lib/availability/SPLIT.md §8): the week the
+ * answer's table was built for (all Available for a store table), read in the player's zone, and the player's
+ * dates kept as they are. On when the answer applied the dates or the week restricts anything. (Dates the
+ * search didn't apply stay saved; turning the schedule on for the week alone applies them in the Auto planner
+ * too, the one case where the two can differ.)
+ */
+export function handoffSchedule(
+  answer: Pick<InstantAnswer, 'tableWeek' | 'blocks'>,
+  current: AvailabilitySchedule
+): { schedule: AvailabilitySchedule; enabled: boolean } {
+  const week = scheduleOfTableIn(answer.tableWeek, current.timezone).weekly;
+  const schedule: AvailabilitySchedule = { timezone: current.timezone, weekly: week, dates: { ...current.dates } };
+  const weekRestricts = week.length === WEEK_HOURS && week.some(l => l !== 'all');
+  return { schedule, enabled: !!answer.blocks.availability || weekRestricts };
 }

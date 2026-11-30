@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readHandoff, routeToHandoff, searchWithoutHandoff } from './autoPlannerHandoff';
+import { handoffSchedule, readHandoff, routeToHandoff, searchWithoutHandoff } from './autoPlannerHandoff';
+import { openSchedule } from '@/lib/availability/schedule';
+import { tableAvailabilityOf } from '@/buildTable/availability';
 import type { Route, RouteLeg } from './routeFinder';
 import type { InstantAnswer } from '@/stores/chainFinder';
 
@@ -61,5 +63,40 @@ describe('URL', () => {
     expect(readHandoff(search)).toEqual(h);
     expect(searchWithoutHandoff(search)).toBe('?playerId=EI1&tab=auto-planner');
     expect(readHandoff('?chain=nope')).toBeNull();
+  });
+});
+
+describe('handoffSchedule', () => {
+  /** PLAN.md's test week, painted in Chicago. */
+  function week() {
+    const s = openSchedule('America/Chicago');
+    for (let d = 0; d < 7; d++) for (const h of [22, 23, 0, 1, 2, 3, 4, 5]) s.weekly[d * 24 + h] = 'shift';
+    return s;
+  }
+  const mine = () => {
+    const s = openSchedule('America/Chicago');
+    s.weekly[30] = 'none'; // the player's own hours: replaced by the table's
+    s.dates['2027-03-01'] = 'none';
+    return s;
+  };
+
+  it("gives the Auto planner the table's week and keeps the player's dates", () => {
+    const out = handoffSchedule({ tableWeek: tableAvailabilityOf(week())!, blocks: { availability: 'x' } }, mine());
+    expect(out.schedule.weekly).toEqual(week().weekly);
+    expect(out.schedule.dates).toEqual({ '2027-03-01': 'none' });
+    expect(out.schedule.timezone).toBe('America/Chicago');
+    expect(out.enabled).toBe(true);
+  });
+
+  it('gives a store table as always available', () => {
+    const out = handoffSchedule({ blocks: { availability: 'x' } }, mine());
+    expect(out.schedule.weekly.every(l => l === 'all')).toBe(true);
+    expect(out.schedule.dates).toEqual({ '2027-03-01': 'none' });
+    expect(out.enabled).toBe(true);
+  });
+
+  it('is off when neither the dates were applied nor the week restricts anything', () => {
+    expect(handoffSchedule({ blocks: { availability: '' } }, mine()).enabled).toBe(false);
+    expect(handoffSchedule({ tableWeek: tableAvailabilityOf(week())!, blocks: { availability: '' } }, mine()).enabled).toBe(true);
   });
 });
