@@ -134,7 +134,10 @@ export function k3StateOf(
   let state = JSON.parse(JSON.stringify(v.result.endState)) as EngineState;
   let elapsed = prefix.elapsedSeconds + v.result.elapsedSeconds;
   state.lastStepTime = elapsed;
-  const h1 = runH1(state, context);
+  // A shift-saving build path without H1 (scripts/rotationExperiment.ts) keeps C1's set on.
+  const h1 = context.shiftSaving?.skipH1
+    ? { actions: [], elapsedSeconds: 0, endState: state }
+    : runH1(state, context);
   state = h1.endState;
   elapsed += h1.elapsedSeconds;
   state.lastStepTime = elapsed;

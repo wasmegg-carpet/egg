@@ -201,6 +201,8 @@
             :has-loadout-override="autoPlannerStore.loadoutOverrides[idx] !== undefined"
             :inventory-delivery="autoPlannerStore.defaultLoadoutInputs?.delivery ?? null"
             @override-loadout="(inputs: AutoLoadoutInputs | null) => requestLoadoutOverride(idx, inputs)"
+            :shift-saving-badges="result.shiftSavingBadges"
+            :checking-alternatives="computingAlternativesFor === idx"
           />
         </template>
       </div>
@@ -394,6 +396,7 @@ const {
   handleSetEndTimeOverride,
   handleSetLoadoutOverride,
   resolveLoadoutInputs,
+  computingAlternativesFor,
 } = useAscensionGenerator();
 
 // The main Generate/Update Plan button (and Enter in the Target TE field) always starts fresh —

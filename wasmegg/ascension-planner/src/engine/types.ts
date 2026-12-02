@@ -70,6 +70,11 @@ export interface SimulationContext {
    * always available, and every availability code path is skipped, so plans are unchanged.
    */
   availability?: import('@/lib/availability/schedule').CompiledAvailability;
+  /**
+   * A shift-saving route: AAP's alternative builds (auto/alternatives.ts) and
+   * scripts/rotationExperiment.ts. Absent means the normal rotation, so plans are unchanged.
+   */
+  shiftSaving?: ShiftSavingOptions;
   // TODO: Add any other global context needed (e.g. events?)
 }
 
@@ -78,3 +83,16 @@ export interface SimulationContext {
  * Using existing types to minimize friction.
  */
 export type SimulationResult = CalculationsSnapshot;
+
+/** See `SimulationContext.shiftSaving`. */
+export interface ShiftSavingOptions {
+  /** Skip C2 and K2: the build goes C1 K1 I1 R1 C3 H1 K3 (C3 and K3 pick up their buying). */
+  skipC2K2?: boolean;
+  /** C1 maxes every fleet research with no time cap, standing in for C2. Graviton coupling and the
+   *  ROI sweep get whatever is left of its usual budget. */
+  c1MaxFleet?: boolean;
+  /** C1 equips this set verbatim (stones included) in place of the socketed earnings set. */
+  earningsSetOverride?: import('lib/planners/artifacts/types').EquippedArtifact[];
+  /** Skip H1: the set C1 equipped is worn to the end (K3 follows C3). */
+  skipH1?: boolean;
+}

@@ -76,6 +76,8 @@ export function variantColor(key: VariantKey): string {
 /** Same label logic `VariantComparisonModal.vue`'s summary table already used inline — centralized
  * here so the charts and the table stay in sync. */
 export function variantLabel(key: VariantKey): string {
+  if (key === 'twoC') return 'Two-C build';
+  if (key === 'deliveryFirst') return 'Delivery-first';
   return key === 'continue' ? 'Continue Asc.' : key.replace('-tier13', ' + T13').replace('-', ' ');
 }
 

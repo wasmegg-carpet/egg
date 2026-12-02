@@ -11,6 +11,8 @@ import { buildStamp } from 'lib/planners/diagnostics';
  * `Continue`. */
 function formatVariantLabel(key: VariantKey, summary: AscensionSummary): string {
   if (key === 'continue') return continueLabel(summary.continueFromStep);
+  if (key === 'twoC') return 'Two-C build';
+  if (key === 'deliveryFirst') return 'Delivery-first build';
   return key.endsWith('-tier13') ? `${key.slice(0, -'-tier13'.length)} Tier 13` : key;
 }
 

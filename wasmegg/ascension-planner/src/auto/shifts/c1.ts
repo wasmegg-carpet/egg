@@ -24,6 +24,8 @@ const FLEET_RESEARCH_IDS = [
   'autonomous_vehicles',
 ];
 const GRAVITON_COUPLING_ID = 'micro_coupling';
+// `ShiftSavingOptions.c1MaxFleet`'s budget for fleet research: effectively none.
+const MAX_FLEET_BUDGET_SECONDS = 30 * 24 * 3600;
 
 /**
  * C1 Shift Strategy:
@@ -83,7 +85,10 @@ export function runC1(
   if (equipEarningsSet) {
     let earningsSet = currentState.artifactSets.earnings;
     let needsUpdate = !earningsSet;
-    if (context.loadoutInputs) {
+    if (context.shiftSaving?.earningsSetOverride) {
+      earningsSet = context.shiftSaving.earningsSetOverride;
+      needsUpdate = true;
+    } else if (context.loadoutInputs) {
       earningsSet = socketEarningsStones(context.loadoutInputs.earnings, context.loadoutInputs.stones);
       needsUpdate = true;
     } else if (needsUpdate && context.rawBackup) {
@@ -115,6 +120,11 @@ export function runC1(
   }
 
   const remainingBudget = () => timeLimit - elapsedSeconds;
+  // Steps 1-3 (fleet research): uncapped on a shift-saving build path (`ShiftSavingOptions.c1MaxFleet`),
+  // which has no C2 to finish them. Graviton coupling (step 4) keeps the usual budget: on an early
+  // farm its upper levels take days, and C3/K3 buy them far faster.
+  let inFleetPhase = !!context.shiftSaving?.c1MaxFleet;
+  const fleetBudget = () => (inFleetPhase ? MAX_FLEET_BUDGET_SECONDS : remainingBudget());
 
   // --- Helper: merge a milestone-helper's ShiftResult into this shift's running state ---
   const mergeMilestone = (result: ShiftResult) => {
@@ -125,18 +135,18 @@ export function runC1(
 
   const unlockTierIfNeeded = (tier: number) => {
     if (isTierUnlocked(currentState.researchLevels, tier)) return;
-    mergeMilestone(runTierUnlockMilestone(currentState, context, tier, remainingBudget()));
+    mergeMilestone(runTierUnlockMilestone(currentState, context, tier, fleetBudget()));
   };
 
   // One level at a time, each level only if its ENTIRE purchase chain fits within the remaining
   // time budget — see `runBuyResearchLevelByLevel`'s own comment for why. Shared with C2's identical
   // graviton-coupling need.
   const buyResearchToMax = (researchId: string) => {
-    mergeMilestone(runBuyResearchLevelByLevel(currentState, context, researchId, remainingBudget()));
+    mergeMilestone(runBuyResearchLevelByLevel(currentState, context, researchId, fleetBudget()));
   };
 
   const smartBuySweep = () => {
-    mergeMilestone(runSmartBuyForSeconds(currentState, context, 3, remainingBudget()));
+    mergeMilestone(runSmartBuyForSeconds(currentState, context, 3, fleetBudget()));
   };
 
   // 1-2. Climb tier-by-tier (with a quick-buy sweep before each unlock attempt) up to the highest
@@ -147,20 +157,21 @@ export function runC1(
   }, 1);
 
   for (const tier of getTiers().filter(t => t > 1 && t <= fleetTier)) {
-    if (remainingBudget() <= 0) break;
+    if (fleetBudget() <= 0) break;
     smartBuySweep();
-    if (remainingBudget() <= 0) break;
+    if (fleetBudget() <= 0) break;
     unlockTierIfNeeded(tier);
   }
   smartBuySweep();
 
   // 3. Buy each fleet_size research to max, strictly in FLEET_RESEARCH_IDS order.
   for (const id of FLEET_RESEARCH_IDS) {
-    if (remainingBudget() <= 0) break;
+    if (fleetBudget() <= 0) break;
     buyResearchToMax(id);
   }
 
   // 4. Graviton coupling, only once every fleet research is maxed.
+  inFleetPhase = false;
   const allFleetMaxed = FLEET_RESEARCH_IDS.every(id => {
     const research = getResearchById(id);
     return !research || (currentState.researchLevels[id] || 0) >= research.levels;
@@ -199,7 +210,7 @@ export function runC1(
   // C1-specific — the purchase mechanics themselves come from `createMilestoneShiftHelpers`, the same
   // factory `runBuyResearchLevelByLevel`/`runTierUnlockMilestone`/`runSmartBuyForSeconds` build on
   // above, rather than a local reimplementation.
-  const roiSweepBudget = remainingBudget();
+  const roiSweepBudget = Math.max(0, remainingBudget());
   const roiHelpers = createMilestoneShiftHelpers(currentState, context);
 
   buyWhilePassingCheck(

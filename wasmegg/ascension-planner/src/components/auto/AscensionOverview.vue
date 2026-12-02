@@ -88,6 +88,40 @@
                 <template v-else>{{ comp.daysFaster.toFixed(1) }} days faster than {{ comp.otherPlanLabel }}</template>
               </div>
             </div>
+            <div v-if="shiftSavingBadges?.length || checkingAlternatives" class="flex flex-wrap gap-1.5 mt-1">
+              <button
+                v-for="badge in shiftSavingBadges"
+                :key="badge.key"
+                type="button"
+                v-tippy="badge.active
+                  ? 'Go back to the normal build and recalculate the ascensions after this one'
+                  : 'Use this route and recalculate the ascensions after this one'"
+                class="px-1.5 py-0.5 rounded text-[8px] sm:text-[9px] font-black uppercase tracking-wider flex items-center gap-1 w-fit border transition-colors"
+                :class="badge.active
+                  ? 'bg-teal-600 text-white border-teal-600 hover:bg-teal-700'
+                  : 'bg-teal-50 text-teal-700 border-teal-100 hover:bg-teal-100'"
+                @click="emit('setPlanVariant', badge.active ? badge.normalKey : badge.key)"
+              >
+                <svg v-if="badge.active" class="w-3 h-3" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                </svg>
+                <svg v-else class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3" />
+                </svg>
+                <template v-if="badge.active">
+                  Using the {{ ALTERNATIVE_LABELS[badge.key] }}: {{ badge.shiftsSaved }} shift{{ badge.shiftsSaved === 1 ? '' : 's' }} saved
+                  ({{ formatSlower(badge.secondsSlower) }})
+                </template>
+                <template v-else>
+                  Save {{ badge.shiftsSaved }} shift{{ badge.shiftsSaved === 1 ? '' : 's' }} with a {{ ALTERNATIVE_LABELS[badge.key] }}
+                  ({{ formatSlower(badge.secondsSlower) }})
+                </template>
+              </button>
+              <span
+                v-if="checkingAlternatives"
+                class="px-1.5 py-0.5 rounded text-[8px] sm:text-[9px] font-black uppercase tracking-wider w-fit text-slate-400 border border-dashed border-slate-200"
+              >Checking shift-saving routes…</span>
+            </div>
             <div
               v-if="availabilityAdjustments > 0"
               class="mt-1 px-1.5 py-0.5 rounded text-[8px] sm:text-[9px] font-black uppercase tracking-wider w-fit bg-amber-50 text-amber-800 border border-amber-200"
@@ -167,6 +201,24 @@
                 </button>
               </div>
 
+              <!-- Shift-saving routes (simulated after Generate; auto/alternatives.ts) -->
+              <template v-if="alternativeRows.length > 0">
+                <div class="border-t border-slate-100 my-1" />
+                <button
+                  v-for="key in alternativeRows"
+                  :key="key"
+                  class="w-full text-left px-3 py-1.5 text-[9px] font-black uppercase tracking-wider transition-colors flex items-center gap-1.5"
+                  :class="activeVariantKey === key ? 'bg-teal-50 text-teal-700' : 'text-slate-600 hover:bg-slate-50'"
+                  @click="selectVariant(key)"
+                >
+                  <svg v-if="activeVariantKey === key" class="w-2.5 h-2.5 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                  </svg>
+                  <span v-else class="w-2.5 flex-shrink-0" />
+                  {{ ALTERNATIVE_LABELS[key] }}
+                </button>
+              </template>
+
               <!-- Continue Ascension (A1 only) -->
               <template v-if="index === 0">
                 <div class="border-t border-slate-100 my-1" />
@@ -206,7 +258,7 @@
 
           <!-- Compare variants -->
           <button
-            v-if="variantRows.length > 1 || continueAvailable"
+            v-if="variantRows.length > 1 || continueAvailable || alternativeRows.length > 0"
             v-tippy="'Compare all variants side by side'"
             class="flex items-center gap-1 px-2.5 py-1 bg-slate-50 hover:bg-indigo-50 border border-slate-200/80 hover:border-indigo-200/50 rounded-lg text-[9px] font-black text-slate-500 hover:text-indigo-600 transition-colors uppercase tracking-wider shadow-sm flex-shrink-0"
             @click="isComparisonOpen = true"
@@ -466,6 +518,8 @@ import type { Action } from '@/types/actions/meta';
 import type { VirtueEgg } from '@/types';
 import VariantComparisonModal from './VariantComparisonModal.vue';
 import type { VariantKey, VariantResult } from '@/stores/autoPlanner';
+import { ALTERNATIVE_LABELS, isAlternativeKey, type AlternativeKey } from '@/auto/alternativeKeys';
+import type { ShiftSavingBadge } from '@/auto/useAscensionGenerator';
 import ShiftSummary from './ShiftSummary.vue';
 import AutoLoadoutEditor from './AutoLoadoutEditor.vue';
 import { useInitialStateStore } from '@/stores/initialState';
@@ -483,6 +537,10 @@ import {
 const initialStateStore = useInitialStateStore();
 
 const props = defineProps<{
+  /** Shift-saving routes for this ascension (useAscensionGenerator `bestResults`). */
+  shiftSavingBadges?: ShiftSavingBadge[];
+  /** True while this ascension's shift-saving routes are being simulated. */
+  checkingAlternatives?: boolean;
   summary: AscensionSummary & {
     comparison?: {
       daysFaster: number;
@@ -613,6 +671,7 @@ const activeVariantKey = computed(() => props.activeVariantKey ?? 'continue');
 
 const activeVariantShortLabel = computed(() => {
   if (activeVariantKey.value === 'continue') return continueLabel(props.variants.continue?.summary.continueFromStep);
+  if (isAlternativeKey(activeVariantKey.value)) return ALTERNATIVE_LABELS[activeVariantKey.value];
   return activeVariantKey.value.replace('-tier13', '+T13');
 });
 
@@ -660,6 +719,22 @@ const onCompareSelect = (variant: VariantKey) => {
   emit('setPlanVariant', variant);
 };
 const eggs: VirtueEgg[] = ['curiosity', 'integrity', 'humility', 'resilience', 'kindness'];
+
+// --- Shift-saving routes ---
+/** The shift-saving routes this ascension has (simulated after Generate), for the build dropdown. */
+const alternativeRows = computed(() =>
+  (['twoC', 'deliveryFirst'] as AlternativeKey[]).filter(key => !!props.variants[key])
+);
+/** "1d 3h slower", "45m slower", "same time" (under a minute), or "2h faster" against an override. */
+const formatSlower = (seconds: number) => {
+  const a = Math.abs(seconds);
+  if (a < 60) return 'same time';
+  const d = Math.floor(a / 86400);
+  const h = Math.floor((a % 86400) / 3600);
+  const m = Math.round((a % 3600) / 60);
+  const text = d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+  return `${text} ${seconds > 0 ? 'slower' : 'faster'}`;
+};
 
 const displayComparisons = computed(() => {
   const comparison = props.summary.comparison;

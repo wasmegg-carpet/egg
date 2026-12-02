@@ -5,12 +5,13 @@ import type { Action } from '@/types/actions/meta';
 import type { AutoLoadoutInputs } from '@/auto/loadout/types';
 import type { ChainHandoff } from '@/lib/chainFinder/autoPlannerHandoff';
 import type { VirtueEgg } from '@/types';
+import { isAlternativeKey, type AlternativeKey } from '@/auto/alternativeKeys';
 
 export type SaleCount = 1 | 2 | 3;
 export type BuildVariantKey = `${SaleCount}-sale` | `${SaleCount}-sale-tier13`;
 /** Every possible variant slot an ascension step can produce. Presence in a `variants` map (not a
  * separate boolean) is what signals a variant was actually computed and survived pruning. */
-export type VariantKey = BuildVariantKey | 'continue';
+export type VariantKey = BuildVariantKey | 'continue' | AlternativeKey;
 export interface VariantResult {
   summary: AscensionSummary;
   actions: Action[];
@@ -41,6 +42,9 @@ export interface ChainedAscension {
   /** `hashLoadoutInputs` of the artifact/stone inputs this ascension was simulated with. Absent on
    * chains generated before loadout inputs existed (treated as "doesn't match"). */
   loadoutHash?: string;
+  /** True once the background pass has simulated this ascension's shift-saving routes (`variants`'
+   * `twoC`/`deliveryFirst`, auto/alternatives.ts), whether or not any qualified. */
+  alternativesChecked?: boolean;
 }
 
 /**
@@ -61,7 +65,10 @@ export function pickVariant(
   hasEndTimeOverride?: boolean
 ): VariantResult {
   if (override && variants[override]) return variants[override]!;
-  const candidates = Object.values(variants).filter((v): v is VariantResult => !!v);
+  // Shift-saving routes are only ever the player's choice (auto/alternatives.ts), never the default.
+  const candidates = (Object.entries(variants) as [VariantKey, VariantResult | undefined][])
+    .filter((e): e is [VariantKey, VariantResult] => !!e[1] && !isAlternativeKey(e[0]))
+    .map(([, v]) => v);
   if (hasEndTimeOverride) {
     return candidates.reduce((a, b) => (a.summary.endTE >= b.summary.endTE ? a : b));
   }

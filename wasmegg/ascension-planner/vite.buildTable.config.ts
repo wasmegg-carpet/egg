@@ -27,7 +27,11 @@ export default defineConfig({
     target: 'node22',
     minify: false,
     rollupOptions: {
-      input: { buildTable: 'scripts/buildTable.ts', oneDayBuilds: 'scripts/oneDayBuilds.ts' },
+      input: {
+        buildTable: 'scripts/buildTable.ts',
+        oneDayBuilds: 'scripts/oneDayBuilds.ts',
+        rotationExperiment: 'scripts/rotationExperiment.ts',
+      },
       output: { entryFileNames: '[name].js' },
     },
   },

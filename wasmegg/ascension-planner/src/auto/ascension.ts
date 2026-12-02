@@ -422,6 +422,8 @@ export function runUntilShift(
     if (shift.name === stopBeforeShift) break;
     if (skipping && shift.name !== from) continue;
     skipping = false;
+    // A shift-saving route (alternatives.ts) leaves C2's and K2's buying to C1/C3/K3.
+    if (context.shiftSaving?.skipC2K2 && (shift.name === 'C2' || shift.name === 'K2')) continue;
     currentState.lastStepTime = totalElapsedSeconds;
     const t0 = performance.now();
     const result = shift.run(currentState, context);
@@ -670,6 +672,14 @@ export function runAscension(
     if (skip) {
       if (shift.name === resumeData!.resumeShiftName) skip = false;
       else continue;
+    }
+
+    // A shift-saving route (alternatives.ts): the two-C build leaves C2's and K2's buying to C1/C3/K3,
+    // and the delivery-first build wears its delivery set from C1, so it has no H1 swap (K3 follows C3).
+    if (context.shiftSaving?.skipC2K2 && (shift.name === 'C2' || shift.name === 'K2')) continue;
+    if (context.shiftSaving?.skipH1 && shift.name === 'H1') {
+      buildDurationSeconds = totalElapsedSeconds;
+      continue;
     }
 
     currentState.lastStepTime = totalElapsedSeconds;
