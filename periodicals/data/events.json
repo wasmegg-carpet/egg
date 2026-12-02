@@ -30049,5 +30049,23 @@
     "startTimestamp": 1796144400,
     "type": "hab-sale",
     "ultra": true
+  },
+  {
+    "endTimestamp": 1796317200,
+    "id": "event-12-2",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1796230800,
+    "type": "hab-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796317200,
+    "id": "event-12-2-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1796230800,
+    "type": "piggy-boost",
+    "ultra": false
   }
 ]
