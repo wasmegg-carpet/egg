@@ -5,6 +5,7 @@ import type { Action } from '@/types/actions/meta';
 import type { AutoLoadoutInputs } from '@/auto/loadout/types';
 import type { ChainHandoff } from '@/lib/chainFinder/autoPlannerHandoff';
 import type { VirtueEgg } from '@/types';
+import { compareProgress } from '@/auto/deadline';
 import { isAlternativeKey, type AlternativeKey } from '@/auto/alternativeKeys';
 
 export type SaleCount = 1 | 2 | 3;
@@ -56,8 +57,8 @@ export interface ChainedAscension {
  * @param hasEndTimeOverride - True when this ascension step has a user-set end-time override
  *   active. Every surviving variant in that case was already clipped to the exact same deadline (see
  *   `runAscension`'s own `targetEndTime` doc comment) — so comparing `totalDurationSeconds` compares
- *   equal, fixed values and picks arbitrarily. "Best" instead means whichever variant reached the
- *   highest TE by that shared deadline.
+ *   equal, fixed values and picks arbitrarily. "Best" instead means whichever variant got
+ *   furthest by that shared deadline: highest TE, then most eggs delivered (`compareProgress`).
  */
 export function pickVariant(
   variants: Partial<Record<VariantKey, VariantResult>>,
@@ -70,7 +71,7 @@ export function pickVariant(
     .filter((e): e is [VariantKey, VariantResult] => !!e[1] && !isAlternativeKey(e[0]))
     .map(([, v]) => v);
   if (hasEndTimeOverride) {
-    return candidates.reduce((a, b) => (a.summary.endTE >= b.summary.endTE ? a : b));
+    return candidates.reduce((a, b) => (compareProgress(a.summary, b.summary) >= 0 ? a : b));
   }
   return candidates.reduce((a, b) => (a.summary.totalDurationSeconds <= b.summary.totalDurationSeconds ? a : b));
 }
@@ -95,6 +96,9 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
   });
 
   const planVariantOverrides = ref<Record<number, VariantKey>>({});
+  /** The normal build each ascension was pinned to (by the player or a Chain Finder route) when a
+   * shift-saving route was selected over it: index -> that build, to compare with and go back to. */
+  const replacedVariants = ref<Record<number, VariantKey>>({});
   /** Per-ascension end-time overrides: index -> unix timestamp (seconds), user-edited via
    * AscensionOverview's editable end date/time. Distinct from the scalar `targetEndDate`/
    * `targetEndTime` above, which are a single continuation-goal pair (see their own doc context in
@@ -146,6 +150,7 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     targetEndDate.value = data.targetEndDate || '';
     targetEndTime.value = data.targetEndTime || '';
     nextGoals.value = data.nextGoals;
+    replacedVariants.value = {};
     endTimeOverrides.value = data.endTimeOverrides || {};
     loadoutOverrides.value = data.loadoutOverrides || {};
     // An imported plan without loadout inputs keeps whatever the setup form already holds.
@@ -166,6 +171,7 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     targetEndTime.value = '';
     nextGoals.value = { 0: { te: 490, date: '', time: '' } };
     planVariantOverrides.value = {};
+    replacedVariants.value = {};
     endTimeOverrides.value = {};
     loadoutOverrides.value = {};
   }
@@ -182,6 +188,7 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     targetEndTime,
     nextGoals,
     planVariantOverrides,
+    replacedVariants,
     endTimeOverrides,
     deferForEarningsMode,
     loadoutInputs,

@@ -24,6 +24,7 @@ import { maxedContext } from '@/buildTable/maxedAccount';
 import { runAscensionFromC3Variant, runUntilShift } from '@/auto/ascension';
 import { c3VariantKey, runC3Variants } from '@/auto/shifts/c3';
 import type { EngineState, ShiftSavingOptions, SimulationContext } from '@/engine/types';
+import { compareProgress } from '@/auto/deadline';
 import type { AscensionSummary } from '@/auto/types';
 import type { Action } from '@/types/actions/meta';
 
@@ -34,7 +35,7 @@ export { ALTERNATIVE_KEYS, ALTERNATIVE_LABELS, isAlternativeKey, type Alternativ
 export const TWO_C_REFERENCE_TE = 250;
 export const DELIVERY_FIRST_REFERENCE_TE = 380;
 
-/** One alternative route's fastest build (by duration to the same goal). */
+/** One alternative route's best build: the fastest to the goal, or the furthest along at the end time. */
 export interface AlternativeResult {
   summary: AscensionSummary;
   actions: Action[];
@@ -136,14 +137,17 @@ export interface RouteInputs {
   context: SimulationContext;
   /** The prestige's unix start time. */
   startTime: number;
-  targetTE: number;
+  /** The ascension's goal: a target TE, or (an end-time override) the unix second it ends at. */
+  targetTE?: number;
+  targetEndTime?: number;
   /** Skip Tier-13 attempts (AAP's `TIER_13_MIN_STARTING_TE` rule). */
   skipTier13: boolean;
   id: string;
 }
 
 /**
- * The fastest build of one route, or null when no build variant survives. `pause` is awaited between
+ * The best build of one route, or null when no build variant survives (under an end time, also when
+ * none finishes its build phase by then: that wait can't be cut short). `pause` is awaited between
  * the expensive steps so the page stays responsive; `cancelled` stops early (null is returned).
  */
 export async function runAlternativeRoute(
@@ -157,13 +161,18 @@ export async function runAlternativeRoute(
   const preC3 = { actions: pre.actions, state: pre.state, elapsedSeconds: pre.elapsedSeconds };
   await pause();
   if (cancelled()) return null;
-  const variants = runC3Variants(pre.state, context, 3, inputs.skipTier13).filter(v => !v.impossible);
+  const { targetTE, targetEndTime } = inputs;
+  const variants = runC3Variants(pre.state, context, 3, inputs.skipTier13).filter(
+    v => !v.impossible && (targetEndTime === undefined || v.buildPhaseEnd <= targetEndTime)
+  );
+  const better = (a: AscensionSummary, b: AscensionSummary) =>
+    targetEndTime === undefined ? a.totalDurationSeconds < b.totalDurationSeconds : compareProgress(a, b) > 0;
   let best: AlternativeResult | null = null;
   for (const v of variants) {
     await pause();
     if (cancelled()) return null;
-    const r = runAscensionFromC3Variant(inputs.startState, preC3, v, context, inputs.startTime, inputs.id, inputs.targetTE);
-    if (!best || r.summary.totalDurationSeconds < best.summary.totalDurationSeconds) {
+    const r = runAscensionFromC3Variant(inputs.startState, preC3, v, context, inputs.startTime, inputs.id, targetTE, targetEndTime);
+    if (!best || better(r.summary, best.summary)) {
       best = { ...r, variantKey: c3VariantKey(v) };
     }
   }

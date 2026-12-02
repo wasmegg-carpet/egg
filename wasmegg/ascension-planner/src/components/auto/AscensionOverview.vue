@@ -110,11 +110,11 @@
                 </svg>
                 <template v-if="badge.active">
                   Using the {{ ALTERNATIVE_LABELS[badge.key] }}: {{ badge.shiftsSaved }} shift{{ badge.shiftsSaved === 1 ? '' : 's' }} saved
-                  ({{ formatSlower(badge.secondsSlower) }})
+                  ({{ badgeCost(badge) }})
                 </template>
                 <template v-else>
                   Save {{ badge.shiftsSaved }} shift{{ badge.shiftsSaved === 1 ? '' : 's' }} with a {{ ALTERNATIVE_LABELS[badge.key] }}
-                  ({{ formatSlower(badge.secondsSlower) }})
+                  ({{ badgeCost(badge) }})
                 </template>
               </button>
               <span
@@ -727,14 +727,24 @@ const alternativeRows = computed(() =>
   (['twoC', 'deliveryFirst'] as AlternativeKey[]).filter(key => !!props.variants[key])
 );
 /** "1d 3h slower", "45m slower", "same time" (under a minute), or "2h faster" against an override. */
-const formatSlower = (seconds: number) => {
-  const a = Math.abs(seconds);
-  if (a < 60) return 'same time';
-  const d = Math.floor(a / 86400);
-  const h = Math.floor((a % 86400) / 3600);
-  const m = Math.round((a % 3600) / 60);
-  const text = d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
-  return `${text} ${seconds > 0 ? 'slower' : 'faster'}`;
+const formatSlower = (seconds: number) =>
+  Math.abs(seconds) < 60 ? 'same time' : `${formatSpan(seconds)} ${seconds > 0 ? 'slower' : 'faster'}`;
+/** The size of a time difference: "1d 3h", "2h 5m", "45m". */
+const formatSpan = (seconds: number) => {
+  const total = Math.round(Math.abs(seconds) / 60);
+  const d = Math.floor(total / 1440);
+  const h = Math.floor((total % 1440) / 60);
+  const m = total % 60;
+  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+};
+/** What a route costs: time to the target TE, or under an end-time override the TE (else the laying)
+ *  it is short by then. */
+const badgeCost = (badge: ShiftSavingBadge) => {
+  if (!badge.atDeadline) return formatSlower(badge.secondsSlower);
+  const { teFewer, layingBehindSeconds } = badge.atDeadline;
+  if (teFewer !== 0) return `${Math.abs(teFewer)} TE ${teFewer > 0 ? 'less' : 'more'}`;
+  if (Math.abs(layingBehindSeconds) < 60) return 'same TE';
+  return `same TE, ${formatSpan(layingBehindSeconds)} of laying ${layingBehindSeconds > 0 ? 'behind' : 'ahead'}`;
 };
 
 const displayComparisons = computed(() => {

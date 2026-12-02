@@ -11,6 +11,7 @@ import {
   DELIVERY_FIRST_REFERENCE_TE,
   TWO_C_REFERENCE_TE,
 } from './alternatives';
+import { layingBehindSeconds } from './deadline';
 import { runUntilShift } from './ascension';
 import { pickVariant, type VariantResult } from '@/stores/autoPlanner';
 import { maxedBaseState, maxedContext } from '@/buildTable/maxedAccount';
@@ -66,6 +67,15 @@ describe('pickVariant', () => {
     expect(pickVariant(variants)).toBe(variants['1-sale']);
     expect(pickVariant(variants, 'twoC')).toBe(variants.twoC);
     expect(pickVariant(variants, 'deliveryFirst')).toBe(variants.deliveryFirst);
+  });
+
+  it('under an end time picks the highest TE, then the most eggs', () => {
+    const at = (endTE: number, curiosity: number) =>
+      ({ summary: { totalDurationSeconds: 100, endTE, maxELR: 2, eggsDelivered: { curiosity } }, actions: [] }) as unknown as VariantResult;
+    const variants = { '1-sale': at(300, 10), '2-sale': at(300, 30), '3-sale': at(299, 50), twoC: at(301, 60) };
+    expect(pickVariant(variants, undefined, true)).toBe(variants['2-sale']);
+    expect(layingBehindSeconds(variants['1-sale'].summary, variants['2-sale'].summary)).toBe(10);
+    expect(pickVariant(variants, 'twoC', true)).toBe(variants.twoC);
   });
 });
 
@@ -131,5 +141,19 @@ describe('shift-saving routes', () => {
     expect(twoC!.summary.totalDurationSeconds - normal!.summary.totalDurationSeconds).toBeLessThan(3600);
     const cancelled = await runAlternativeRoute(inputs, routeOptions('twoC', null)!, noPause, () => true);
     expect(cancelled).toBeNull();
+  }, 120_000);
+
+  it('runs to an overridden end time, and finds no build when the date is too early', async () => {
+    const { state, context } = saleStart(420);
+    const start = context.ascensionStartTime;
+    const run = (days: number) =>
+      runAlternativeRoute(
+        { startState: state, context, startTime: start, targetEndTime: start + days * 86400, skipTier13: false, id: 't' },
+        routeOptions('twoC', null)!, noPause, never
+      );
+    const r = await run(20);
+    expect(r!.summary.endTime).toBeCloseTo(start + 20 * 86400, 0);
+    expect(r!.summary.endTE).toBeGreaterThan(420);
+    expect(await run(0.01)).toBeNull();
   }, 120_000);
 });

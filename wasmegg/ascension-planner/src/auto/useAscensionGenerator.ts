@@ -39,6 +39,7 @@ import {
   type AlternativeResult,
   type RouteInputs,
 } from '@/auto/alternatives';
+import { layingBehindSeconds } from '@/auto/deadline';
 import { variantLabel } from '@/lib/charts/variantComparisonData';
 
 
@@ -50,7 +51,7 @@ const TIER_13_MIN_STARTING_TE = 190;
 
 /** What a chain item's shift-saving alternatives (auto/alternatives.ts) are simulated from, kept beside
  * the item (by identity) for the background pass after Generate. Items without one (imported or
- * restored chains, end-time overrides) get no alternatives. */
+ * restored chains) get no alternatives. */
 interface AlternativeInputs {
   route: RouteInputs;
   /** TE the ascension starts at, for the Clothed TE gates. */
@@ -65,6 +66,9 @@ export interface ShiftSavingBadge {
   shiftsSaved: number;
   /** Seconds longer than the normal build (negative: shorter, e.g. against a slower override). */
   secondsSlower: number;
+  /** Set when the ascension ends at an overridden time, where durations are equal: how far behind the
+   * normal build the route is by then (negative: ahead). */
+  atDeadline?: { teFewer: number; layingBehindSeconds: number };
   /** True when the route is the ascension's selected variant. */
   active: boolean;
   /** The normal build's variant key, to select when going back. */
@@ -242,13 +246,12 @@ export function useAscensionGenerator() {
         }));
 
       // Shift-saving routes against the normal build they replace: the player's own build override,
-      // else AAP's pick. Not for Continue (its build is under way) or an end-time override (that
-      // ascension ends at a time, not a TE, so durations don't compare).
+      // else AAP's pick. Not for Continue (its build is under way).
       const shiftSavingBadges: ShiftSavingBadge[] = [];
-      const normalOverride = isAlternativeKey(override) ? undefined : override;
+      const normalOverride = isAlternativeKey(override) ? autoPlannerStore.replacedVariants[item.index] : override;
       const normal = pickVariant(item.variants, normalOverride, hasEndTimeOverride);
       const normalKey = allPresent.find(([, v]) => v === normal)?.[0];
-      if (normalKey && normalKey !== 'continue' && !hasEndTimeOverride) {
+      if (normalKey && normalKey !== 'continue') {
         for (const key of ALTERNATIVE_KEYS) {
           const alt = item.variants[key];
           if (!alt) continue;
@@ -258,6 +261,14 @@ export function useAscensionGenerator() {
             key,
             shiftsSaved,
             secondsSlower: alt.summary.totalDurationSeconds - normal.summary.totalDurationSeconds,
+            ...(hasEndTimeOverride
+              ? {
+                  atDeadline: {
+                    teFewer: normal.summary.endTE - alt.summary.endTE,
+                    layingBehindSeconds: layingBehindSeconds(alt.summary, normal.summary),
+                  },
+                }
+              : {}),
             active: key === bestKey,
             normalKey,
           });
@@ -545,11 +556,12 @@ export function useAscensionGenerator() {
 
         // A selected shift-saving route is simulated now (not in the background pass) so the chain
         // continues from it.
-        const routeInputs: RouteInputs | null = stepTargetTE === undefined ? null : {
+        const routeInputs: RouteInputs | null = stepTargetTE === undefined && stepEndTime === undefined ? null : {
           startState: currentBaseState,
           context: currentContext,
           startTime: prestigeStart,
           targetTE: stepTargetTE,
+          targetEndTime: stepEndTime,
           skipTier13: ascensionStartTE < TIER_13_MIN_STARTING_TE,
           id: `asc_${i}_alt`,
         };
@@ -836,6 +848,10 @@ export function useAscensionGenerator() {
   };
 
   const handleSetPlanVariant = (idx: number, variant: VariantKey) => {
+    const previous = autoPlannerStore.planVariantOverrides[idx];
+    const { [idx]: replaced, ...others } = autoPlannerStore.replacedVariants;
+    const pinned = isAlternativeKey(previous) ? replaced : previous;
+    autoPlannerStore.replacedVariants = isAlternativeKey(variant) && pinned ? { ...others, [idx]: pinned } : others;
     autoPlannerStore.planVariantOverrides = {
       ...autoPlannerStore.planVariantOverrides,
       [idx]: variant,
@@ -870,6 +886,7 @@ export function useAscensionGenerator() {
   // a small tweak elsewhere usually wants them kept.
   const regeneratePlan = (onComplete?: () => void, opts: { clearLoadoutOverrides?: boolean } = {}) => {
     autoPlannerStore.planVariantOverrides = {};
+    autoPlannerStore.replacedVariants = {};
     autoPlannerStore.endTimeOverrides = {};
     if (opts.clearLoadoutOverrides ?? true) autoPlannerStore.loadoutOverrides = {};
     // Without a start-time override the plan starts now. Resampled only here, on a fresh generate:

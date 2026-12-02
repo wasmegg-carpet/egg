@@ -475,6 +475,7 @@ onMounted(async () => {
   await applyAutoStartingTE();
   autoPlannerStore.ascensionChain = [];
   autoPlannerStore.planVariantOverrides = { ...chain.variantOverrides };
+  autoPlannerStore.replacedVariants = {};
   autoPlannerStore.endTimeOverrides = { ...chain.endTimeOverrides };
   autoPlannerStore.loadoutOverrides = {};
   console.clear();

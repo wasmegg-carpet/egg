@@ -89,7 +89,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useAutoPlannerStore, pickVariant } from '@/stores/autoPlanner';
+import { useAutoPlannerStore, pickVariant, type ChainedAscension } from '@/stores/autoPlanner';
 import { useInitialStateStore } from '@/stores/initialState';
 import { formatNumber } from '@/lib/format';
 import { iconURL } from 'lib';
@@ -122,10 +122,18 @@ function formatDateOnly(timestampSeconds: number, tz: string): string {
   return date.toLocaleDateString('en-US', options);
 }
 
+/** The build each ascension's own card shows. */
+const pickedVariant = (item: ChainedAscension) =>
+  pickVariant(
+    item.variants,
+    autoPlannerStore.planVariantOverrides[item.index],
+    !!autoPlannerStore.endTimeOverrides[item.index]
+  );
+
 const totals = computed(() => {
   // Exclude any silently-injected forced-490 ascension from all footer totals.
   const visibleChain = ascensionChain.value.filter(item => !item.forcedTarget490);
-  const picked = visibleChain.map(item => pickVariant(item.variants, autoPlannerStore.planVariantOverrides[item.index]));
+  const picked = visibleChain.map(item => pickedVariant(item));
   const plans = picked.map(v => v.summary);
 
   if (plans.length === 0) {
@@ -168,7 +176,7 @@ const teStatsList = computed(() => {
   if (visibleChain.length === 0) return [];
 
   const plans = visibleChain.map(item => {
-    return pickVariant(item.variants, autoPlannerStore.planVariantOverrides[item.index]).summary;
+    return pickedVariant(item).summary;
   });
 
   const lastPlan = plans[plans.length - 1];
