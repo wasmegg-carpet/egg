@@ -14,7 +14,8 @@ import type { BuildStep } from './buildStep';
  * `lastStepTime` 0 at `context.ascensionStartTime`): what every C3 variant continues from.
  *
  * It opens by making the gear the player has on the earnings set and equipping it — mid-build, that
- * is what they farm with — in place of C1's own earnings set.
+ * is what they farm with — in place of C1's own earnings set. Those two actions are `internal`: the
+ * player keeps the artifacts they have on, so the shift list doesn't show them as steps.
  */
 export function continueBuildPrefix(
   startState: EngineState,
@@ -29,6 +30,7 @@ export function continueBuildPrefix(
   ]) {
     const applied = applyDecoratedAction(state, context, action);
     state = applied.state;
+    applied.action.internal = true;
     gearActions.push(applied.action);
   }
 

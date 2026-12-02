@@ -755,6 +755,10 @@ const warnings = computed(() => {
   return list;
 });
 
+/** An auto planner build's steps in order, for numbering a continued build's visits. */
+const BUILD_STEP_ORDER = ['C1', 'K1', 'I1', 'C2', 'K2', 'R1', 'C3'] as const;
+const STEP_EGG: Record<string, VirtueEgg> = { C: 'curiosity', K: 'kindness', I: 'integrity', R: 'resilience' };
+
 interface ShiftGroup {
   title: string;
   egg: VirtueEgg;
@@ -777,6 +781,15 @@ const shifts = computed(() => {
   // Titles are the egg's first letter plus how many times this ascension has visited that egg
   // (the starting egg counts as visit 1) — e.g. C1, K1, I1, C2, K2, I2, R1 for a two-round opening.
   const visitCounts: Partial<Record<string, number>> = {};
+  // A continued build starts part-way through: count the visits before its step, so the first group is
+  // titled with the step the farm is on (C2, K2, ...) and later ones number on from there.
+  const continued = props.summary.continueFromStep;
+  if (continued) {
+    for (const step of BUILD_STEP_ORDER.slice(0, BUILD_STEP_ORDER.indexOf(continued))) {
+      const egg = STEP_EGG[step[0]];
+      visitCounts[egg] = (visitCounts[egg] || 0) + 1;
+    }
+  }
   const visitTitle = (egg: string) => {
     const count = (visitCounts[egg] || 0) + 1;
     visitCounts[egg] = count;
@@ -795,6 +808,8 @@ const shifts = computed(() => {
   };
 
   for (const action of actions) {
+    // Bookkeeping the player never does (a continued build recording the gear already on).
+    if (action.internal) continue;
     if (action.type === 'shift') {
       if (currentShift.actions.length > 0) {
         currentShift.endTime = absoluteTime;
