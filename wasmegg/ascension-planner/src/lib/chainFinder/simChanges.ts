@@ -41,6 +41,11 @@ export const SIM_CHANGES: SimChange[] = [
     date: '2026-11-14T11:06:05-06:00',
     note: "Auto's purchase plans now count 2x earnings while saving up, so the buying before the final sale no longer expects less money than it will have. Mostly affects 100 to 150 TE: total times change by less than 0.6%, almost all faster.",
   },
+  {
+    commit: 'c714830c',
+    date: '2026-12-01T21:48:46-06:00',
+    note: 'Added the buy-now build: once the 1-sale build reaches full delivery rate, the rest is bought at full price before the sale instead of waiting for it, and the 2- and 3-sale builds are dropped. From about 305 to 345 TE (by start time) up, builds starting outside the sale finish up to about 89 hours sooner; below that, nothing changes.',
+  },
 ];
 
 /** The newest change in the code doing the building: what a new table's `simChange` stamp says. */
