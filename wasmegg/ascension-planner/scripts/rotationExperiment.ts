@@ -11,7 +11,12 @@
  *
  *   pnpm table:build
  *   node dist-scripts/rotationExperiment.js [--rotations baseline,A,B] [--tes 290:489:5] [--jobs 7]
- *     [--out out/rotation-experiment.jsonl]
+ *     [--hours 105] [--buy-now] [--out out/rotation-experiment.jsonl]
+ *
+ * `--hours`: start hours of the reference week (0 = Monday 00:00 Pacific; default 105, Friday 9:00,
+ * as the Research Sale starts), as a list or `from:to:step`. `--buy-now` adds the buy-now build
+ * columns (`buyNowFastest`); the build itself is now one of `runC3Variants`' (when the 1-sale build
+ * reaches full rate), listed with `buyNow` set.
  *
  * Appends one JSON line per (rotation, TE). A one-day build is routeFinder's `isOneDayBuild` against
  * the table's peak (the maxed delivery set at full research), as oneDayBuilds.ts judges it. `ownPeak`
@@ -117,12 +122,12 @@ function vehiclesOf(state: EngineState) {
 
 let table: { research: EngineState['researchLevels']; peak: number } | undefined;
 
-/** One rotation at one TE. */
-function evaluate(rotation: string, te: number) {
+/** One rotation at one TE, from start hour `hour` of the reference week. */
+function evaluate(rotation: string, te: number, hour: number = SEED_HOURS.sale, buyNow = false) {
   const t0 = Date.now();
   const shiftSaving = ROTATIONS[rotation];
   const base: SimulationContext = { ...maxedContext(), ...(shiftSaving ? { shiftSaving } : {}) };
-  const ctx = contextAt(base, hourStart(SEED_HOURS.sale));
+  const ctx = contextAt(base, hourStart(hour));
   table ??= k3Record(maxedContext());
   const start = startStateAt(maxedBaseState(), te);
 
@@ -133,7 +138,9 @@ function evaluate(rotation: string, te: number) {
   const prefix = { state: atC3, elapsedSeconds: pre.elapsedSeconds };
   const snapC3 = computeSnapshot(atC3, ctx, { skipGrowth: true });
 
+  // `runC3Variants` adds the buy-now build itself when the 1-sale build reaches full rate.
   const builds = variantsFrom(prefix, ctx, te).map(v => {
+    const isBuyNow = v.saleCount === 0;
     const p: BuildParams = paramsOf(prefix, v, ctx);
     const { k3 } = k3StateOf(prefix, v, ctx);
     // The build's own gear at the table's full research: what "full delivery rate" means for it.
@@ -145,6 +152,7 @@ function evaluate(rotation: string, te: number) {
     ).effectiveRate;
     const tail = tailTo(p, te + TARGET_TE_GAIN);
     return {
+      buyNow: isBuyNow,
       sales: p.sales,
       tier13: p.tier13,
       c3Seconds: v.result.elapsedSeconds,
@@ -162,12 +170,14 @@ function evaluate(rotation: string, te: number) {
   });
 
   const oneDay = builds.filter(b => b.oneDay).sort((a, b) => a.waitStart - b.waitStart)[0] ?? null;
-  const fastest = builds
-    .filter(b => b.secondsToTarget !== null)
-    .sort((a, b) => a.secondsToTarget! - b.secondsToTarget!)[0] ?? null;
+  const fastestOf = (list: typeof builds) =>
+    list.filter(b => b.secondsToTarget !== null).sort((a, b) => a.secondsToTarget! - b.secondsToTarget!)[0] ?? null;
+  const fastest = fastestOf(builds.filter(b => !b.buyNow));
   return {
     rotation,
     te,
+    hour,
+    ...(buyNow ? { buyNowFastest: fastestOf(builds.filter(b => b.buyNow)) } : {}),
     oneDay: !!oneDay,
     c1: {
       seconds: c1.elapsedSeconds,
@@ -208,10 +218,10 @@ function parseTEs(spec: string): number[] {
 // --- Worker side ----------------------------------------------------------------------------------
 
 function workerMain(): void {
-  process.on('message', (task: { rotation: string; te: number } | { quit: true }) => {
+  process.on('message', (task: { rotation: string; te: number; hour: number; buyNow: boolean } | { quit: true }) => {
     if ('quit' in task) return process.exit(0);
     try {
-      process.send!({ result: evaluate(task.rotation, task.te) });
+      process.send!({ result: evaluate(task.rotation, task.te, task.hour, task.buyNow) });
     } catch (e) {
       process.send!({ error: { rotation: task.rotation, te: task.te, message: String((e as Error)?.stack ?? e) } });
     }
@@ -227,7 +237,9 @@ async function main(): Promise<void> {
   const rotations = arg('rotations', 'baseline,A,B')!.split(',');
   for (const r of rotations) if (!(r in ROTATIONS)) throw new Error(`unknown rotation ${r}`);
   const tes = parseTEs(arg('tes', '290:489:5')!);
-  const tasks = rotations.flatMap(rotation => tes.map(te => ({ rotation, te })));
+  const hours = parseTEs(arg('hours', String(SEED_HOURS.sale))!);
+  const buyNow = has('buy-now');
+  const tasks = rotations.flatMap(rotation => hours.flatMap(hour => tes.map(te => ({ rotation, te, hour, buyNow }))));
   mkdirSync(dirname(out), { recursive: true });
   console.log(`${tasks.length} runs (${rotations.join(', ')} × ${tes.length} TEs) on ${jobs} workers -> ${out}`);
 
@@ -249,7 +261,10 @@ async function main(): Promise<void> {
           if ('result' in m) {
             const r = m.result;
             console.log(
-              `[${done}/${tasks.length}] ${r.rotation} TE ${r.te}: ${r.oneDay ? 'ONE-DAY' : 'no'}` +
+              `[${done}/${tasks.length}] ${r.rotation} h${r.hour} TE ${r.te}: ${r.oneDay ? 'ONE-DAY' : 'no'}` +
+                (r.buyNowFastest && r.fastest
+                  ? ` buy-now ${((r.fastest.secondsToTarget! - r.buyNowFastest.secondsToTarget!) / 3600).toFixed(1)} h faster, built ${(r.buyNowFastest.waitStart / 3600).toFixed(1)} h`
+                  : '') +
                 (r.best ? ` slack ${(r.best.slack / 3600).toFixed(2)} h` : '') +
                 ` c1 ${(r.c1.seconds / 60).toFixed(0)} min grav ${r.c1.graviton}/${r.c1.gravitonMax}` +
                 (r.c1.nextGravitonSeconds === null ? '' : ` next ${(r.c1.nextGravitonSeconds / 60).toFixed(0)} min`) +

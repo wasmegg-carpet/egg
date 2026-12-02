@@ -44,6 +44,7 @@ const PARAM = 'chain';
 
 function buildVariant(leg: Route['legs'][number]): VariantKey | null {
   if (leg.continued) return 'continue';
+  if (leg.buyNow) return (leg.tier13 ? 'buy-now-tier13' : 'buy-now') as VariantKey;
   if (leg.sales < 1 || leg.sales > 3) return null;
   return `${leg.sales as 1 | 2 | 3}-sale${leg.tier13 ? '-tier13' : ''}` as VariantKey;
 }

@@ -44,6 +44,8 @@ export interface ChartTooltipParams {
  * by sorted position (e.g. duration), so a given variant keeps the same color across renders and
  * across both charts. */
 export const VARIANT_KEY_ORDER: VariantKey[] = [
+  'buy-now',
+  'buy-now-tier13',
   '1-sale',
   '1-sale-tier13',
   '2-sale',
@@ -55,7 +57,10 @@ export const VARIANT_KEY_ORDER: VariantKey[] = [
 
 // dataviz skill's validated categorical palette (light mode only — this app has no dark theme),
 // slots 1-7 in their documented fixed order.
+// Buy-now builds (never both present) share slot 8 (red), ahead of the order's other seven.
 const CATEGORICAL_COLORS = [
+  '#e34948', // 8 red (buy-now)
+  '#e34948', // 8 red (buy-now + T13)
   '#2a78d6', // 1 blue
   '#eb6834', // 2 orange
   '#1baf7a', // 3 aqua
@@ -78,6 +83,8 @@ export function variantColor(key: VariantKey): string {
 export function variantLabel(key: VariantKey): string {
   if (key === 'twoC') return 'Two-C build';
   if (key === 'deliveryFirst') return 'Delivery-first';
+  if (key === 'buy-now') return 'Buy now';
+  if (key === 'buy-now-tier13') return 'Buy now + T13';
   return key === 'continue' ? 'Continue Asc.' : key.replace('-tier13', ' + T13').replace('-', ' ');
 }
 

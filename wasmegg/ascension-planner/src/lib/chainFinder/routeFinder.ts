@@ -54,10 +54,11 @@ const PEAK_TOLERANCE = 0.002;
 /**
  * A one-day build: one sale, every research and vehicle bought before that sale ends, at the table's
  * full delivery rate. `lateBy`: seconds after its table hour the build really starts (inside the sale),
- * which brings the sale's end that much nearer.
+ * which brings the sale's end that much nearer. A buy-now build (done before the sale, at full rate)
+ * counts too.
  */
 export function isOneDayBuild(b: BuildParams, peak: number | undefined, lateBy = 0): boolean {
-  if (!peak || !(peak > 0) || b.sales !== 1) return false;
+  if (!peak || !(peak > 0) || !(b.sales === 1 || b.buyNow)) return false;
   return b.waitStart <= b.saleEnd - lateBy && b.peakELR >= peak * (1 - PEAK_TOLERANCE);
 }
 
@@ -77,6 +78,8 @@ export interface RouteLeg {
   end: number;
   sales: number;
   tier13: boolean;
+  /** The buy-now build (`sales` 0): the rest bought at full price, before any Research Sale. */
+  buyNow?: boolean;
   /** The delivery rate its waits run at (the build's peak, or the farm in progress's when it
    *  continues), eggs per second. */
   rate: number;
@@ -611,6 +614,7 @@ export function legsFrom(
       end,
       sales: build.sales,
       tier13: build.tier13,
+      ...(build.buyNow ? { buyNow: true } : {}),
       rate: build.peakELR,
       exactFrom: takeEarly ? exactLate : exactOn,
       exactEnd: exactTE(scratch),
@@ -697,6 +701,7 @@ export interface FirstLeg {
   continued: boolean;
   sales: number;
   tier13: boolean;
+  buyNow?: boolean;
   held?: boolean;
   /** A one-day build (`isOneDayBuild`). */
   oneDay?: boolean;
@@ -764,6 +769,7 @@ export function firstLegOptions(table: BuildLookup, o: FindOptions & { cont: Bui
         continued,
         sales: b.sales,
         tier13: b.tier13,
+        ...(b.buyNow ? { buyNow: true } : {}),
         ...(held && !continued && start === freshAt ? { held: true } : {}),
         ...(!continued && isOneDayBuild(b, table.peak, lateBy) ? { oneDay: true } : {}),
         farm: farmAfter(b, eggs),
@@ -934,6 +940,7 @@ export function firstLeg(f: FirstLeg): RouteLeg {
     end: f.end,
     sales: f.sales,
     tier13: f.tier13,
+    ...(f.buyNow ? { buyNow: true } : {}),
     rate: f.farm.rate,
     exactFrom: f.exactFrom,
     exactEnd: exactTE(f.delivered),
@@ -1051,6 +1058,7 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
     end: pr.end,
     sales: pr.build.sales,
     tier13: pr.build.tier13,
+    ...(pr.build.buyNow ? { buyNow: true } : {}),
     rate: pr.build.peakELR,
     exactFrom: exactTE(pr.startDelivered),
     exactEnd: exactTE(pr.delivered),

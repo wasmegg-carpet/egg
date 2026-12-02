@@ -8,7 +8,7 @@ import type { VirtueEgg } from '@/types';
 import { isAlternativeKey, type AlternativeKey } from '@/auto/alternativeKeys';
 
 export type SaleCount = 1 | 2 | 3;
-export type BuildVariantKey = `${SaleCount}-sale` | `${SaleCount}-sale-tier13`;
+export type BuildVariantKey = `${SaleCount}-sale` | `${SaleCount}-sale-tier13` | 'buy-now' | 'buy-now-tier13';
 /** Every possible variant slot an ascension step can produce. Presence in a `variants` map (not a
  * separate boolean) is what signals a variant was actually computed and survived pruning. */
 export type VariantKey = BuildVariantKey | 'continue' | AlternativeKey;

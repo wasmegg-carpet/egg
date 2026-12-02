@@ -53,8 +53,11 @@ const HUMILITY_FIRST_ORDER: VirtueEgg[] = ['humility', 'kindness', 'curiosity', 
 
 /** One C3 variant's build, as the tail needs it. Times are seconds from the ascension's start. */
 export interface BuildParams {
-  /** Sales the build waits through (1-3). */
+  /** Sales the build waits through (1-3); 0 for the buy-now build (`buyNow`). */
   sales: number;
+  /** The buy-now build (C3Params.buyNow): the rest bought at full price, done before any Research
+   * Sale, so `saleEnd` is when C3 ended. Flag 32 in table.bin. */
+  buyNow?: boolean;
   /** Whether the build also reaches for the tier-13 unlock. */
   tier13: boolean;
   /** When K3's wait begins: the build and K3's purchases done. */
@@ -167,6 +170,8 @@ export function paramsOf(prefix: Prefix, v: C3Variant, context: SimulationContex
     peakELR,
     delivered: EGG_ORDER.map(e => k3.eggsDelivered[e] || 0),
     ...(context.availability && humilityFirst ? { humilityFirst: true } : {}),
+    // Last, as unpackTable reads it back (checkPacked compares JSON).
+    ...(v.saleCount === 0 ? { buyNow: true } : {}),
   };
 }
 

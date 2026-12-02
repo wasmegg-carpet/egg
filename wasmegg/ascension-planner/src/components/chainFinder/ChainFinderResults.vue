@@ -152,7 +152,7 @@
                         >· continue your current ascension{{ continuedBuild(leg) }} to {{ show(legEnd(route, i)) }}</template
                       >
                       <template v-else>
-                        · {{ leg.sales }}-sale{{ leg.tier13 ? ' + T13' : '' }}<span
+                        · {{ buildName(leg) }}<span
                           v-if="leg.oneDay"
                           class="font-bold text-violet-600"
                           > · ⚡ one-day build</span
@@ -221,6 +221,7 @@ import { lastTE, type Route, type RouteLeg } from '@/lib/chainFinder/routeFinder
 import { MAX_ASCENSIONS, useChainFinderStore, type InstantAnswer } from '@/stores/chainFinder';
 import { formatDuration, formatNumber } from '@/lib/format';
 import { useAutoPlannerHandoff } from '@/composables/useAutoPlannerHandoff';
+import { buildName } from '@/lib/chainFinder/buildName';
 
 const props = defineProps<{ answer: InstantAnswer }>();
 const store = useChainFinderStore();
@@ -297,7 +298,7 @@ const spareClass = (r: Route) => (tight(r) ? 'text-amber-700' : 'text-emerald-70
 /** For a continued leg on a farm part-way through its build: the build it finishes, e.g. " (build from K2, 2-sale)". */
 function continuedBuild(l: RouteLeg): string {
   const step = props.answer.inProgress?.buildStep;
-  return step && l.sales > 0 ? ` (build from ${step}, ${l.sales}-sale${l.tier13 ? ' + T13' : ''})` : '';
+  return step && (l.sales > 0 || l.buyNow) ? ` (build from ${step}, ${buildName(l)})` : '';
 }
 
 function firstStepText(r: Route): string {

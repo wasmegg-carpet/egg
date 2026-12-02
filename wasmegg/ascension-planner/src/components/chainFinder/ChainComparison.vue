@@ -267,6 +267,7 @@ import { chainGaps } from '@/lib/chainFinder/chainSpace';
 import { useAutoPlannerHandoff } from '@/composables/useAutoPlannerHandoff';
 import { formatUnixToDateInput } from '@/lib/format';
 import { SHOW_LIMIT, useChainFinderStore, type Comparison, type InstantAnswer } from '@/stores/chainFinder';
+import { buildName } from '@/lib/chainFinder/buildName';
 
 const props = defineProps<{ answer: InstantAnswer; comparison: Comparison }>();
 const store = useChainFinderStore();
@@ -347,10 +348,10 @@ function head(r: Route): number[] {
 }
 const legBuild = (l: RouteLeg) =>
   l.continued
-    ? props.answer.inProgress?.buildStep && l.sales > 0
-      ? `continue from ${props.answer.inProgress.buildStep} · ${l.sales}-sale${l.tier13 ? ' + T13' : ''}`
+    ? props.answer.inProgress?.buildStep && (l.sales > 0 || l.buyNow)
+      ? `continue from ${props.answer.inProgress.buildStep} · ${buildName(l)}`
       : 'continue'
-    : `${l.sales}-sale${l.tier13 ? ' + T13' : ''}${l.waited ? ` · wait ${Math.round(l.waited / 3600)}h` : ''}`;
+    : `${buildName(l)}${l.waited ? ` · wait ${Math.round(l.waited / 3600)}h` : ''}`;
 
 const openRoute = useAutoPlannerHandoff();
 

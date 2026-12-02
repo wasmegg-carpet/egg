@@ -16,6 +16,7 @@ import { computeSnapshot } from 'lib/planners/engine/compute';
 import { calculateArtifactModifiers } from '../../lib/artifacts';
 import { contextDeliverySource } from '../loadout/resolve';
 import { simulateSaleAwareBuy, simulateSaleEndsBuy, simulateFinalSaleGapBuy } from 'lib/planners/calculations/smartBuyPreview';
+import { rankResearchByELRImpact } from 'lib/planners/calculations/researchRanking';
 import {
   buildSaleAwareBuyNotePayload,
   buildSaleEndsBuyNotePayload,
@@ -35,6 +36,25 @@ import { calculateEggsLaidDuringActions } from '../engine/eggs';
 export interface C3Params {
   /** Attempt to unlock Tier 13 before anything else, if it isn't already unlocked. Default false. */
   attemptTier13Unlock?: boolean;
+  /**
+   * Buy-now build (experiment, scripts/rotationExperiment.ts): before the final sale, buy delivery
+   * research at full price ("Buy Until Sale Ends" with the sale's START as its deadline, earnings
+   * prelude included) instead of only earnings research that pays off by the sale. If that reaches
+   * the full delivery rate, C3 stops there, before the sale; the caller then ends the build phase at
+   * C3's end rather than the sale's. Otherwise the sale buys the rest as usual. Default false.
+   */
+  buyNow?: boolean;
+}
+
+/** True when no common research raises the delivery rate any further (the build's full rate). */
+export function deliveryResearchDone(state: EngineState, context: SimulationContext, mods: ResearchCostModifiers, absTime: number): boolean {
+  const source = contextDeliverySource(context);
+  if (!source) return false;
+  const snapshot = computeSnapshot(state, context, { skipGrowth: true });
+  const ranked = rankResearchByELRImpact(
+    state.researchLevels, source, snapshot, context, mods, false, absTime, getNextSaleEnd(absTime), 'realistic', 'efficiency'
+  );
+  return !ranked.some(item => (item.impact ?? 0) > 0 || item.lookahead !== undefined);
 }
 
 // MULTI_LAYERING_ID comes from './helpers/earningsEventDeferral' (shared with its own deferral logic).
@@ -529,6 +549,15 @@ export function runC3(
       break;
     }
 
+    if (params.buyNow && getNextSaleEnd(nextSaleStart) >= buildPhaseEnd) {
+      // Buy-now build: delivery research at full price before the final sale, and done if that
+      // reaches the full delivery rate (see `C3Params.buyNow`).
+      buyUntilSaleEnds(nextSaleStart);
+      if (deliveryResearchDone(currentState, context, getModifiers(), getAbsTime())) break;
+      advanceTime(Math.max(0, nextSaleStart - getAbsTime()));
+      continue;
+    }
+
     buyUntilSaleWarning(nextSaleStart);
 
     // `nextSaleStart` is itself the ride's final sale's start whenever that sale's own end reaches
@@ -548,6 +577,8 @@ export function runC3(
 }
 
 export interface C3Variant {
+  /** Research Sales the build rides (1-3); 0 for the buy-now build (`C3Params.buyNow`), whose build
+   * phase ends where C3 does, before any sale. */
   saleCount: number;
   attemptTier13Unlock: boolean;
   buildPhaseEnd: number;
@@ -556,32 +587,46 @@ export interface C3Variant {
   impossible: boolean;
 }
 
+/** A variant's key, as AAP and the tables name it: `1-sale`, `2-sale-tier13`, `buy-now`, ... */
+export function c3VariantKey(v: Pick<C3Variant, 'saleCount' | 'attemptTier13Unlock'>): string {
+  return `${v.saleCount === 0 ? 'buy-now' : `${v.saleCount}-sale`}${v.attemptTier13Unlock ? '-tier13' : ''}`;
+}
+
+/** The research cost modifiers `state` buys at (its equipped set's cube), as the shift helpers price. */
+function modifiersOf(state: EngineState, context: SimulationContext): ResearchCostModifiers {
+  return {
+    labUpgradeLevel: context.epicResearchLevels['cheaper_research'] || 0,
+    researchCostMultiplier: context.colleggtibleModifiers.researchCost || 1,
+    puzzleCubeMultiplier: calculateArtifactModifiers(state.artifactLoadout).researchCost.totalMultiplier,
+  };
+}
+
 /**
  * Runs C3 against every combination of `saleCount` (1..maxSaleCount) and, when Tier 13 isn't
  * already unlocked, `attemptTier13Unlock` (false/true) — the candidate set a caller picks the best
  * of by completing each variant through the rest of the ascension and comparing total duration.
  *
- * Walks `saleCount` in descending order so Tier 13 feasibility can be pruned: more time can only
- * make an unlock easier, never harder, so once a larger `saleCount` proves Tier 13 impossible, no
- * smaller `saleCount`'s Tier 13 attempt is even run — those `N-sale-tier13` combos are simply
- * absent from the returned array (not present with `impossible: true`).
+ * The 1-sale build runs first. When it reaches the full delivery rate (no research left that raises
+ * it, `deliveryResearchDone`), the longer builds can only reach the same rate later, so they are never
+ * run; the buy-now build (`C3Params.buyNow`: the rest at full price, before the sale) is tried
+ * instead, and kept only when it really finishes before the sale (`saleCount` 0). Below that, the
+ * buy-now build is never tried: it pays off only when the 1-sale build already reaches full rate (the
+ * shift-saving sweeps, scripts/rotationExperiment.ts).
+ *
+ * Otherwise `saleCount` is walked from `maxSaleCount` down to 2 so Tier 13 feasibility can be
+ * pruned: more time can only make an unlock easier, never harder, so once a larger `saleCount`
+ * proves Tier 13 impossible, no smaller `saleCount`'s Tier 13 attempt is run — those
+ * `N-sale-tier13` combos are simply absent from the returned array. (The 1-sale build, run first,
+ * gets no such pruning.)
  *
  * For a given `saleCount`, the Tier 13 attempt (when one is made at all) always runs BEFORE the
  * non-Tier-13 one, and the non-Tier-13 variant is skipped entirely whenever that attempt succeeds:
  * a successful Tier 13 unlock strictly dominates not unlocking it (same total build-phase time
  * spent either way, strictly more research afterward), so the non-Tier-13 sibling can never win the
- * caller's comparison and isn't worth the cost of computing (here, and — more importantly — of the
- * caller's own full ascension completion downstream). The non-Tier-13 variant is still computed
- * whenever Tier 13 wasn't attempted at all for this `saleCount` (already unlocked before C3 started,
- * or pruned via `tier13KnownImpossible`) or was attempted and failed — that's the only case it can
- * legitimately win. Returned in ascending `saleCount` order regardless of the internal descending
- * walk, so callers see a stable, predictable order.
- *
- * `skipTier13Attempts`, when true, treats Tier 13 as known-impossible from the start — no
- * `attemptTier13Unlock` variant is ever run, for any `saleCount`. Callers set this for ascensions
- * that start with too little TE for a Tier 13 unlock to be realistic in the first place (see the
- * caller's own threshold), purely to avoid paying for simulations that would virtually always come
- * back impossible anyway.
+ * caller's comparison and isn't worth the cost of computing. The non-Tier-13 variant is still
+ * computed whenever Tier 13 wasn't attempted at all for this `saleCount` (already unlocked before C3
+ * started, or pruned via `tier13KnownImpossible`) or was attempted and failed. Returned in ascending
+ * `saleCount` order (buy-now first), so callers see a stable, predictable order.
  */
 export function runC3Variants(
   startState: EngineState,
@@ -603,33 +648,55 @@ export function runC3Variants(
       Object.assign(result.actions[0].payload, { eggsLaid });
     }
   };
+  const run = (saleCount: number, attemptTier13Unlock: boolean, buildPhaseEnd: number, buyNow = false) => {
+    const t0 = performance.now();
+    const result = runC3(startState, context, buildPhaseEnd, undefined, { attemptTier13Unlock, buyNow });
+    attachEggsLaid(result);
+    variantTimings.push({ name: c3VariantKey({ saleCount, attemptTier13Unlock }) + (buyNow ? ' (buy-now)' : ''), ms: performance.now() - t0 });
+    return result;
+  };
 
+  /** One sale count's builds: the Tier 13 attempt first, then the plain build unless it succeeded. */
   let tier13KnownImpossible = skipTier13Attempts;
-  for (let saleCount = maxSaleCount; saleCount >= 1; saleCount--) {
+  const buildsFor = (saleCount: number): C3Variant[] => {
     const buildPhaseEnd = getBuildPhaseEndForSaleCount(context.ascensionStartTime, saleCount);
-
-    let tier13SucceededThisSaleCount = false;
+    const out: C3Variant[] = [];
+    let tier13Succeeded = false;
     if (!tier13AlreadyUnlocked && !tier13KnownImpossible) {
-      const t0 = performance.now();
-      const result = runC3(startState, context, buildPhaseEnd, undefined, { attemptTier13Unlock: true });
-      attachEggsLaid(result);
-      variantTimings.push({ name: `${saleCount}-sale-tier13`, ms: performance.now() - t0 });
+      const result = run(saleCount, true, buildPhaseEnd);
       const impossible = !isTierUnlocked(result.endState.researchLevels, maxTier);
-      if (impossible) {
-        tier13KnownImpossible = true;
-      } else {
-        tier13SucceededThisSaleCount = true;
-      }
-      variants.push({ saleCount, attemptTier13Unlock: true, buildPhaseEnd, result, impossible });
+      if (impossible) tier13KnownImpossible = true;
+      else tier13Succeeded = true;
+      out.push({ saleCount, attemptTier13Unlock: true, buildPhaseEnd, result, impossible });
     }
+    if (!tier13Succeeded) {
+      out.push({ saleCount, attemptTier13Unlock: false, buildPhaseEnd, result: run(saleCount, false, buildPhaseEnd), impossible: false });
+    }
+    return out;
+  };
 
-    if (!tier13SucceededThisSaleCount) {
-      const t0 = performance.now();
-      const result = runC3(startState, context, buildPhaseEnd, undefined, { attemptTier13Unlock: false });
-      attachEggsLaid(result);
-      variantTimings.push({ name: `${saleCount}-sale`, ms: performance.now() - t0 });
-      variants.push({ saleCount, attemptTier13Unlock: false, buildPhaseEnd, result, impossible: false });
+  // The 1-sale build first: when it reaches the full delivery rate, longer builds are pointless.
+  const oneSale = maxSaleCount >= 1 ? buildsFor(1) : [];
+  variants.push(...oneSale);
+  const oneSaleEnd = getBuildPhaseEndForSaleCount(context.ascensionStartTime, 1);
+  const fullRate = oneSale.filter(v => {
+    if (v.impossible) return false;
+    const end = context.ascensionStartTime + ((startState.lastStepTime || 0) - context.planStartOffset) + v.result.elapsedSeconds;
+    return deliveryResearchDone(v.result.endState, context, modifiersOf(v.result.endState, context), end);
+  });
+
+  if (fullRate.length > 0) {
+    // Buy-now: the same Tier 13 choice as a full-rate 1-sale build (the plain one when both are).
+    const attemptTier13Unlock = fullRate.every(v => v.attemptTier13Unlock);
+    const result = run(0, attemptTier13Unlock, oneSaleEnd, true);
+    const c3End = context.ascensionStartTime + ((startState.lastStepTime || 0) - context.planStartOffset) + result.elapsedSeconds;
+    const reachedTier13 = !attemptTier13Unlock || isTierUnlocked(result.endState.researchLevels, maxTier);
+    if (reachedTier13 && c3End < getSaleStartForEnd(oneSaleEnd)) {
+      variants.push({ saleCount: 0, attemptTier13Unlock, buildPhaseEnd: c3End, result, impossible: false });
     }
+  } else {
+    tier13KnownImpossible = skipTier13Attempts;
+    for (let saleCount = maxSaleCount; saleCount >= 2; saleCount--) variants.push(...buildsFor(saleCount));
   }
 
   if (DEBUG_SHIFT_TIMING) {
@@ -644,3 +711,4 @@ export function runC3Variants(
     (a, b) => a.saleCount - b.saleCount || Number(a.attemptTier13Unlock) - Number(b.attemptTier13Unlock)
   );
 }
+

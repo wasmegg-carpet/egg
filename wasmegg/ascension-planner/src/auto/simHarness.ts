@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { deriveNextStartState, runAscensionFromC3Variant, runUntilShift } from '@/auto/ascension';
-import { runC3Variants } from '@/auto/shifts/c3';
+import { c3VariantKey, runC3Variants } from '@/auto/shifts/c3';
 import { TIER_13_MIN_STARTING_TE } from '@/buildTable/cell';
 import { prestigeStartAt } from '@/auto/shifts/helpers/availability';
 import type { Action } from '@/types/actions/meta';
@@ -33,7 +33,7 @@ export function runStep(
   const preC3 = { actions: pre.actions, state: pre.state, elapsedSeconds: pre.elapsedSeconds };
   const variants = runC3Variants(pre.state, context, 3, startTE < TIER_13_MIN_STARTING_TE).filter(v => !v.impossible);
   return variants.map(v => {
-    const key = `${v.saleCount}-sale${v.attemptTier13Unlock ? '-tier13' : ''}`;
+    const key = c3VariantKey(v);
     const r = runAscensionFromC3Variant(state, preC3, v, context, start, 'asc', targetTE);
     return { key, actions: r.actions, summary: r.summary };
   });

@@ -22,7 +22,7 @@ import { contextDeliverySource } from '@/auto/loadout/resolve';
 import { socketEarningsStones } from '@/auto/loadout';
 import { maxedContext } from '@/buildTable/maxedAccount';
 import { runAscensionFromC3Variant, runUntilShift } from '@/auto/ascension';
-import { runC3Variants } from '@/auto/shifts/c3';
+import { c3VariantKey, runC3Variants } from '@/auto/shifts/c3';
 import type { EngineState, ShiftSavingOptions, SimulationContext } from '@/engine/types';
 import type { AscensionSummary } from '@/auto/types';
 import type { Action } from '@/types/actions/meta';
@@ -164,7 +164,7 @@ export async function runAlternativeRoute(
     if (cancelled()) return null;
     const r = runAscensionFromC3Variant(inputs.startState, preC3, v, context, inputs.startTime, inputs.id, inputs.targetTE);
     if (!best || r.summary.totalDurationSeconds < best.summary.totalDurationSeconds) {
-      best = { ...r, variantKey: `${v.saleCount}-sale${v.attemptTier13Unlock ? '-tier13' : ''}` };
+      best = { ...r, variantKey: c3VariantKey(v) };
     }
   }
   return best;

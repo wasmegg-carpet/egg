@@ -12,6 +12,17 @@ const build = (n: number) => ({
   ...(n % 5 === 0 ? { humilityFirst: true } : {}),
 });
 
+/** A buy-now build (sales 0, flag 32), as cell.ts writes it. */
+const buyNowBuild = (n: number, tier13: boolean) => ({
+  sales: 0,
+  tier13,
+  waitStart: 1800 + n,
+  saleEnd: 1800 + n,
+  peakELR: 3.5 + n,
+  delivered: [1, 2, 3, 4, 5].map(e => e * 1e9 + n),
+  buyNow: true,
+});
+
 describe('unpackTable', () => {
   it('reads back every cell packTable was given, empty ones included', () => {
     const cells: Cell[] = [];
@@ -21,6 +32,19 @@ describe('unpackTable', () => {
     const back = unpackTable(bytes);
     expect(back.header).toMatchObject({ version: 1, from: 50, to: 52, slots: 2 });
     expect(back.cells).toEqual(cells);
+    expect(() => checkPacked(bytes, cells)).not.toThrow();
+  });
+
+  it('reads back buy-now builds, beside cells with more or fewer builds', () => {
+    const cells: Cell[] = [
+      { te: 300, h: 0, builds: [build(1), build(2), build(3)] },
+      { te: 300, h: 1, builds: [buyNowBuild(4, false), build(4)] },
+      { te: 300, h: 2, builds: [buyNowBuild(5, true)] },
+    ];
+    const bytes = packTable({ version: 1, from: 300, to: 300 }, cells);
+    const back = unpackTable(bytes);
+    expect(back.header.slots).toBe(3);
+    expect(back.cells.filter(c => c.h <= 2)).toEqual(cells);
     expect(() => checkPacked(bytes, cells)).not.toThrow();
   });
 

@@ -4,6 +4,7 @@
  * ascension for ascension, so each one's share of the difference can be read off on its own.
  */
 import type { Route, RouteLeg } from './routeFinder';
+import { buildName } from './buildName';
 
 /** One ascension of both plans side by side. */
 export interface LegComparison {
@@ -60,7 +61,7 @@ const hours = (seconds: number) => {
   const h = Math.round(seconds / 3600);
   return `${h} hour${h === 1 ? '' : 's'}`;
 };
-const build = (l: RouteLeg) => `${l.sales}-sale${l.tier13 ? ' + T13' : ''}`;
+const build = (l: RouteLeg) => buildName(l);
 const signed = (d: number) => `${d > 0 ? '+' : '−'}${Math.abs(d)}`;
 
 /** The stops changed, in words: one moved, one dropped for another, all shifted, or each listed. */

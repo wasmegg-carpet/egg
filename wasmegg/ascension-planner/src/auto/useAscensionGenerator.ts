@@ -10,7 +10,7 @@ import { getSimulationContext, createBaseEngineState } from 'lib/planners/engine
 import { computeSnapshot } from 'lib/planners/engine/compute';
 import { getLocalTimestampInTimezone } from 'lib/planners/events';
 import { runUntilShift, deriveNextStartState, runContinueCurrent, runAscensionFromC3Variant } from '@/auto/ascension';
-import { runC3Variants } from '@/auto/shifts/c3';
+import { c3VariantKey, runC3Variants } from '@/auto/shifts/c3';
 import { rollUpPendingTE } from '@/lib/modes';
 import { addEggsSinceLastSync, applyAutoStartingTE } from '@/auto/startingTE';
 import { getOptimalEarningsSet } from '@/lib/artifacts';
@@ -531,9 +531,7 @@ export function useAscensionGenerator() {
         const variants: ChainedAscension['variants'] = {};
         for (let vIdx = 0; vIdx < survivingVariants.length; vIdx++) {
           const variant = survivingVariants[vIdx];
-          const key: VariantKey = variant.attemptTier13Unlock
-            ? (`${variant.saleCount}-sale-tier13` as VariantKey)
-            : (`${variant.saleCount}-sale` as VariantKey);
+          const key = c3VariantKey(variant) as VariantKey;
 
           generateProgress.value =
             `Simulating A${i + 1} of ${loops} (build variant ${vIdx + 1} of ${survivingVariants.length})...`;

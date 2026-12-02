@@ -182,7 +182,7 @@
                     <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
                   </svg>
                   <span v-else class="w-2.5 flex-shrink-0" />
-                  {{ row.saleCount }}-sale build{{ row.plainKey ? '' : ' +T13' }}
+                  {{ row.saleCount === 0 ? 'Buy-now build' : `${row.saleCount}-sale build` }}{{ row.plainKey ? '' : ' +T13' }}
                 </button>
                 <!-- Only worth its own toggle when the plain build survived alongside Tier 13 —
                      otherwise Tier 13 is baked into the row above with no non-T13 alternative to pick. -->
@@ -681,9 +681,10 @@ const activeVariantShortLabel = computed(() => {
 // comparison anyway — so a sale count can appear with only its `-tier13` key present.
 const variantRows = computed(() => {
   const rows: { saleCount: number; plainKey?: VariantKey; tier13Key?: VariantKey }[] = [];
-  for (const saleCount of [1, 2, 3] as const) {
-    const plainKey: VariantKey = `${saleCount}-sale`;
-    const tier13Key: VariantKey = `${saleCount}-sale-tier13`;
+  // 0 = the buy-now build (the rest bought at full price, before the sale).
+  for (const saleCount of [0, 1, 2, 3] as const) {
+    const plainKey: VariantKey = saleCount === 0 ? 'buy-now' : `${saleCount}-sale`;
+    const tier13Key: VariantKey = saleCount === 0 ? 'buy-now-tier13' : `${saleCount}-sale-tier13`;
     const hasPlain = !!props.variants[plainKey];
     const hasTier13 = !!props.variants[tier13Key];
     if (!hasPlain && !hasTier13) continue;

@@ -5,7 +5,8 @@
 import { EGG_ORDER, WEEK_HOURS, type BuildParams } from './cell';
 
 /** Numbers per build slot in table.bin: [sales + 8 if tier 13 + 16 if H1 does the build wait (only in tables
- *  built for an availability schedule) (0 = empty), waitStart, saleEnd, peakELR, delivered x 5]. */
+ *  built for an availability schedule) + 32 if the buy-now build (sales 0) (0 = empty), waitStart, saleEnd,
+ *  peakELR, delivered x 5]. See TABLE_FORMAT.md. */
 const FIELDS = 9;
 
 export interface Cell {
@@ -32,7 +33,7 @@ export function packTable(header: Record<string, unknown> & { from: number; to: 
   for (const c of cells) {
     c.builds.forEach((b, i) => {
       const at = (((c.te - header.from) * WEEK_HOURS + c.h) * slots + i) * FIELDS;
-      body[at] = b.sales + (b.tier13 ? 8 : 0) + (b.humilityFirst ? 16 : 0);
+      body[at] = b.sales + (b.tier13 ? 8 : 0) + (b.humilityFirst ? 16 : 0) + (b.buyNow ? 32 : 0);
       body[at + 1] = b.waitStart;
       body[at + 2] = b.saleEnd;
       body[at + 3] = b.peakELR;
@@ -76,6 +77,7 @@ export function unpackTable(bytes: Uint8Array): { header: Record<string, unknown
           peakELR: body[at + 3],
           delivered: Array.from(body.subarray(at + 4, at + 4 + EGG_ORDER.length)),
           ...((flags & 16) !== 0 ? { humilityFirst: true } : {}),
+          ...((flags & 32) !== 0 ? { buyNow: true } : {}),
         });
       }
       cells.push({ te, h, builds });

@@ -794,7 +794,7 @@ export function runAscension(
       kindness: (currentState.teEarned['kindness'] || 0) - (startState.teEarned['kindness'] || 0),
     },
     finalTE,
-    strategyLabel: `${saleCount}-sale build`,
+    strategyLabel: saleCount === 0 ? 'Buy-now build' : `${saleCount}-sale build`,
     isMaxELRAscension: false,
     lastTEDurationSeconds: computeLastTEDuration(finalTE, currentState.maxELR || 0),
     tier13Unlocked,

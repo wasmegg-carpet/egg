@@ -142,6 +142,7 @@ export function readTable(buffer: ArrayBuffer): Table {
           peakELR: body[at + 3],
           delivered: Array.from(body.subarray(at + 4, at + 4 + EGG_ORDER.length)),
           ...((flags & 16) !== 0 ? { humilityFirst: true } : {}),
+          ...((flags & 32) !== 0 ? { buyNow: true } : {}),
         });
       }
       cache.set(key, builds);
