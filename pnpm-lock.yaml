@@ -1027,6 +1027,9 @@ importers:
       lib:
         specifier: workspace:^
         version: link:../../lib
+      pinia:
+        specifier: ^3.0.4
+        version: 3.0.4(typescript@6.0.2)(vue@3.5.31(typescript@6.0.2))
       tippy.js:
         specifier: ^6.3.7
         version: 6.3.7
@@ -1040,6 +1043,9 @@ importers:
         specifier: ^6.7.1
         version: 6.7.1(vue@3.5.31(typescript@6.0.2))
     devDependencies:
+      '@tailwindcss/forms':
+        specifier: ^0.5.10
+        version: 0.5.11(tailwindcss@3.4.19(yaml@2.8.3))
       '@vitejs/plugin-vue':
         specifier: ^6.0.7
         version: 6.0.7(vite@8.0.16(@types/node@25.5.0)(esbuild@0.28.1)(jiti@1.21.7)(yaml@2.8.3))(vue@3.5.31(typescript@6.0.2))
@@ -1052,6 +1058,9 @@ importers:
       postcss:
         specifier: ^8.5.8
         version: 8.5.8
+      tailwindcss:
+        specifier: ^3.4.4
+        version: 3.4.19(yaml@2.8.3)
       typescript:
         specifier: ^6.0.2
         version: 6.0.2
