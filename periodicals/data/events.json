@@ -30085,5 +30085,14 @@
     "startTimestamp": 1796317200,
     "type": "vehicle-sale",
     "ultra": true
+  },
+  {
+    "endTimestamp": 1796490000,
+    "id": "event-12-4",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1796403600,
+    "type": "research-sale",
+    "ultra": false
   }
 ]
