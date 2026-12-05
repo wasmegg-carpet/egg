@@ -3,15 +3,15 @@
 exports[`golden: a two-ascension chain > 180→220→260 from Tue 09:00 1`] = `
 [
   {
-    "digest": "5df69d33e3c9e2b7",
+    "digest": "1553f716a84796b2",
     "endTE": 220,
-    "endTime": 1810189661.5985146,
+    "endTime": 1810189728.0082319,
     "key": "2-sale",
   },
   {
-    "digest": "c415545026ecf857",
+    "digest": "6e3a3c91b65b47f9",
     "endTE": 260,
-    "endTime": 1817659773.3749259,
+    "endTime": 1817659791.2163372,
     "key": "2-sale-tier13",
   },
 ]
@@ -21,24 +21,24 @@ exports[`golden: one ascension, every variant > 150→200 Fri 05:00 1`] = `
 [
   {
     "actions": 3317,
-    "digest": "bffc1c4bd0ccd4da",
+    "digest": "53ce8603cee58adb",
     "endTE": 200,
     "key": "1-sale",
-    "seconds": 13475230.705,
+    "seconds": 13475504.273,
   },
   {
     "actions": 3391,
-    "digest": "a695f97a8254c976",
+    "digest": "1343c47f091e107d",
     "endTE": 200,
     "key": "2-sale",
-    "seconds": 12256716.755,
+    "seconds": 12256969.657,
   },
   {
     "actions": 3413,
-    "digest": "91c98d74daee2812",
+    "digest": "2562bfe9adccafad",
     "endTE": 200,
     "key": "3-sale",
-    "seconds": 11845979.976,
+    "seconds": 11846085.96,
   },
 ]
 `;
@@ -47,24 +47,24 @@ exports[`golden: one ascension, every variant > 150→200 Mon 00:00 1`] = `
 [
   {
     "actions": 3342,
-    "digest": "2eb7f0a275b34da3",
+    "digest": "b96a50dc9e320ff3",
     "endTE": 200,
     "key": "1-sale",
-    "seconds": 12649196.065,
+    "seconds": 12649283.826,
   },
   {
     "actions": 3405,
-    "digest": "8eefcc8b421bd581",
+    "digest": "c95b23386a9bc66e",
     "endTE": 200,
     "key": "2-sale",
-    "seconds": 12003134.643,
+    "seconds": 12003217.454,
   },
   {
     "actions": 3421,
-    "digest": "b0d276c05ec8b824",
+    "digest": "d44f471a0178c05f",
     "endTE": 200,
     "key": "3-sale",
-    "seconds": 11924538.449,
+    "seconds": 11924707.77,
   },
 ]
 `;
@@ -73,24 +73,24 @@ exports[`golden: one ascension, every variant > 200→260 Wed 14:00 defer 1`] = 
 [
   {
     "actions": 3530,
-    "digest": "f39ce7906e43b32a",
+    "digest": "117354ed0d3b9e23",
     "endTE": 260,
     "key": "1-sale",
-    "seconds": 17844205.626,
+    "seconds": 17844269.3,
   },
   {
     "actions": 3776,
-    "digest": "79684c3d4ef8d3da",
+    "digest": "cfa96cdd22f50ec0",
     "endTE": 260,
     "key": "2-sale-tier13",
-    "seconds": 14615498.239,
+    "seconds": 14615524.719,
   },
   {
     "actions": 3890,
-    "digest": "35a82bb9c9582d9d",
+    "digest": "060caabfde9d6aa7",
     "endTE": 260,
     "key": "3-sale-tier13",
-    "seconds": 12897636.866,
+    "seconds": 12897657.979,
   },
 ]
 `;
@@ -125,24 +125,24 @@ exports[`golden: one ascension, every variant > 250→300 Mon 10:00 1`] = `
 [
   {
     "actions": 4308,
-    "digest": "065af6c719548f9a",
+    "digest": "deeb4e6a1922b110",
     "endTE": 300,
     "key": "1-sale-tier13",
-    "seconds": 9313900.165,
+    "seconds": 9314549.271,
   },
   {
     "actions": 4373,
-    "digest": "e791617d62cf7505",
+    "digest": "064af490c9a9d10c",
     "endTE": 300,
     "key": "2-sale-tier13",
-    "seconds": 9192907.84,
+    "seconds": 9193072.684,
   },
   {
     "actions": 4394,
-    "digest": "9b2b79db626331ba",
+    "digest": "e3f76279da0911f4",
     "endTE": 300,
     "key": "3-sale-tier13",
-    "seconds": 9333975.016,
+    "seconds": 9334135.06,
   },
 ]
 `;

@@ -157,7 +157,9 @@ describe('availability: sale-priced buys finish before a blocked sale end', () =
       for (const { action, at } of timeline(v.actions, start)) {
         if (action.type !== 'buy_research') continue;
         // Any research bought on a Saturday morning has to be before the block starts.
-        const local = new Date((at - 6 * 3600) * 1000); // CST, January
+        // CST, January. The millisecond is float residue from summing waits: a hold that ends at the
+        // block's end can land a few microseconds short of it.
+        const local = new Date((at + 1e-3 - 6 * 3600) * 1000);
         if (local.getUTCDay() === 6 && local.getUTCHours() >= 8 && local.getUTCHours() < 14) {
           throw new Error(`research bought in the Saturday block at ${local.toISOString()}`);
         }

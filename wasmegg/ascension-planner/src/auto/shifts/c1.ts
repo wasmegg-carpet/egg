@@ -46,7 +46,8 @@ const MAX_FLEET_BUDGET_SECONDS = 30 * 24 * 3600;
  *    level-by-level, finish-or-don't-start rule as step 3. A single level counts as success; if the
  *    attempt buys zero levels, it's rolled back in full (state/time/actions all restored to their
  *    pre-attempt checkpoint) so the time it would've burned goes to step 5 instead.
- * 5. Spend whatever time remains buying research in ROI order.
+ * 5. Spend whatever time remains buying research in ROI order, skipping any that can't be saved up
+ *    for in the time left.
  */
 export function runC1(
   startState: EngineState,
@@ -202,8 +203,9 @@ export function runC1(
   }
 
   // 5. Spend whatever time remains buying research in ROI order, re-ranking after each purchase
-  // since buying one thing changes the ROI math for everything else. Stops the moment a purchase
-  // fails — whether from running out of time budget or nothing being worth buying. Deliberately buys
+  // since buying one thing changes the ROI math for everything else. A research that can't be saved up
+  // for within the time left is skipped for the next-best one; the sweep stops once nothing worth
+  // buying fits. Deliberately buys
   // in plain ROI order with no sale-warning/deadline filter — unlike the sale-aware plans C3 uses
   // (`simulateSaleAwareBuy`/`simulateSaleEndsBuy`), which target a specific sale boundary, this sweep
   // just wants the best ROI use of whatever time is left. Only the ranking/check callback below is
@@ -230,10 +232,18 @@ export function runC1(
         'immediate',
         false
       );
-      const next = ranked.find(item => item.canBuy);
-      return next ? { researchId: next.research.id } : undefined;
+      // The best-ranked research whose purchase fits the time left. A top pick that can't be saved
+      // up for in time (a big one-off such as multi_layering) is passed over for the next one,
+      // rather than ending the sweep with most of the shift unspent. Research with no earnings
+      // benefit (non-finite ROI) is never bought here.
+      for (const item of ranked) {
+        if (!item.canBuy || !Number.isFinite(item.totalRoiSeconds)) continue;
+        if (roiHelpers.buyResearch(item.research.id, roiSweepBudget)) return { researchId: item.research.id };
+      }
+      return undefined;
     },
-    researchId => roiHelpers.buyResearch(researchId, roiSweepBudget)
+    // The candidate step above already made the purchase.
+    () => true
   );
 
   mergeMilestone({
