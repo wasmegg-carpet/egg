@@ -46,6 +46,11 @@ export const SIM_CHANGES: SimChange[] = [
     date: '2026-12-01T21:48:46-06:00',
     note: 'Added the buy-now build: once the 1-sale build reaches full delivery rate, the rest is bought at full price before the sale instead of waiting for it, and the 2- and 3-sale builds are dropped. From about 305 to 345 TE (by start time) up, builds starting outside the sale finish up to about 89 hours sooner; below that, nothing changes.',
   },
+  {
+    commit: '0f14aac5',
+    date: '2026-12-05T09:27:05-06:00',
+    note: "C1 no longer stops buying early when its best-ranked research can't be saved up for in the time left: it skips to the next-best one. Fixes C1s that ended after 7 to 11 minutes (seen at 240, 345 and 350 TE); elsewhere total times change by under 0.01%.",
+  },
 ];
 
 /** The newest change in the code doing the building: what a new table's `simChange` stamp says. */
