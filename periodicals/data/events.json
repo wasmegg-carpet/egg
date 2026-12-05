@@ -30094,5 +30094,32 @@
     "startTimestamp": 1796403600,
     "type": "research-sale",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1796576400,
+    "id": "event-12-5",
+    "message": "DOUBLE PRESTIGE!!",
+    "multiplier": 2,
+    "startTimestamp": 1796490000,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796662800,
+    "id": "event-12-5-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1796490000,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796576400,
+    "id": "ultra-12-5",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1796490000,
+    "type": "drone-boost",
+    "ultra": true
   }
 ]
