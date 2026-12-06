@@ -30105,6 +30105,15 @@
     "ultra": false
   },
   {
+    "endTimestamp": 1796576400,
+    "id": "ultra-12-5",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1796490000,
+    "type": "drone-boost",
+    "ultra": true
+  },
+  {
     "endTimestamp": 1796662800,
     "id": "event-12-5-2",
     "message": "4x PIGGY GROWTH!",
@@ -30114,12 +30123,12 @@
     "ultra": false
   },
   {
-    "endTimestamp": 1796576400,
-    "id": "ultra-12-5",
-    "message": "4x DRONE REWARDS!",
-    "multiplier": 4,
-    "startTimestamp": 1796490000,
-    "type": "drone-boost",
-    "ultra": true
+    "endTimestamp": 1796662800,
+    "id": "event-12-6",
+    "message": "35% OFF EPIC RESEARCH!!",
+    "multiplier": 0.65,
+    "startTimestamp": 1796576400,
+    "type": "epic-research-sale",
+    "ultra": false
   }
 ]
