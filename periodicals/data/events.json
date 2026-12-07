@@ -30130,5 +30130,23 @@
     "startTimestamp": 1796576400,
     "type": "epic-research-sale",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1796749200,
+    "id": "event-12-7",
+    "message": "2x EARNINGS!",
+    "multiplier": 2,
+    "startTimestamp": 1796662800,
+    "type": "earnings-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796749200,
+    "id": "ultra-12-7",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1796662800,
+    "type": "hab-sale",
+    "ultra": true
   }
 ]
