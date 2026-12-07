@@ -40,8 +40,8 @@ export interface C3Params {
    * Buy-now build (experiment, scripts/rotationExperiment.ts): before the final sale, buy delivery
    * research at full price ("Buy Until Sale Ends" with the sale's START as its deadline, earnings
    * prelude included) instead of only earnings research that pays off by the sale. If that reaches
-   * the full delivery rate, C3 stops there, before the sale; the caller then ends the build phase at
-   * C3's end rather than the sale's. Otherwise the sale buys the rest as usual. Default false.
+   * the full delivery rate, C3 stops there, before the sale (every build's phase ends at C3's last
+   * purchase). Otherwise the sale buys the rest as usual. Default false.
    */
   buyNow?: boolean;
 }
@@ -185,7 +185,12 @@ export function runC3(
   // START for the milestone-chain callers that still want it.
   const roiDeadline = getSaleStartForEnd(buildPhaseEnd);
 
+  // C3 ends at its last purchase (see `done`): where that was, taken before any wait after it.
+  let atLastPurchase: { state: EngineState; elapsedSeconds: number; lastAction: Action | undefined } | null = null;
   const advanceTime = (totalSeconds: number) => {
+    if (actions.slice(lastBuyIndex(actions) + 1).every(a => !a.totalTimeSeconds)) {
+      atLastPurchase = { state: currentState, elapsedSeconds, lastAction: actions.at(-1) };
+    }
     const result = advanceTimeWithBoundaries(currentState, actions, elapsedSeconds, context, baseAbsTime, totalSeconds);
     currentState = result.currentState;
     elapsedSeconds = result.elapsedSeconds;
@@ -386,6 +391,22 @@ export function runC3(
   currentState = shifted.state;
   actions.push(shifted.action);
   if (shifted.saleToggleAction) actions.push(shifted.saleToggleAction);
+  // The shift and any hold before it: never cut back into.
+  const shiftActionsLength = actions.length;
+  // The shift ends right after its last purchase: a wait after it (for a sale that has nothing
+  // left to buy) is dropped, so the build phase ends there too (`runC3Variants`).
+  const done = (): ShiftResult => {
+    const cut = atLastPurchase;
+    if (cut && actions.slice(lastBuyIndex(actions) + 1).some(a => a.totalTimeSeconds)) {
+      const length = cut.lastAction ? actions.indexOf(cut.lastAction) + 1 : 0;
+      if (length >= shiftActionsLength && length > lastBuyIndex(actions)) {
+        actions.length = length;
+        currentState = cut.state;
+        elapsedSeconds = cut.elapsedSeconds;
+      }
+    }
+    return { actions, elapsedSeconds, endState: currentState };
+  };
 
   // 1a. Opening smart-buy sweep — see this function's own top-level doc comment (step 1a) for why
   // this exists and why it's placed here, before step 2's Tier-13 attempt. Capped at the shift's
@@ -522,7 +543,7 @@ export function runC3(
       // Return now rather than continuing into the sale-riding steps against a state that doesn't
       // have what was asked for; runC3Variants recognizes this from the returned state.
       if (!gotTier13) {
-        return { actions, elapsedSeconds, endState: currentState };
+        return done();
       }
     }
   }
@@ -573,7 +594,13 @@ export function runC3(
     advanceTime(Math.max(0, nextSaleStart - getAbsTime()));
   }
 
-  return { actions, elapsedSeconds, endState: currentState };
+  return done();
+}
+
+/** The index of the last research purchase in `actions`, or -1. */
+function lastBuyIndex(actions: Action[]): number {
+  for (let i = actions.length - 1; i >= 0; i--) if (actions[i].type === 'buy_research') return i;
+  return -1;
 }
 
 export interface C3Variant {
@@ -581,6 +608,8 @@ export interface C3Variant {
    * phase ends where C3 does, before any sale. */
   saleCount: number;
   attemptTier13Unlock: boolean;
+  /** When the build phase ends, unix seconds: where C3 does, right after its last purchase. K3 waits
+   *  for it, so no build waits for its last sale to end once it has nothing left to buy. */
   buildPhaseEnd: number;
   result: ShiftResult;
   // True when attemptTier13Unlock was requested but the returned state still doesn't have it.
@@ -656,6 +685,11 @@ export function runC3Variants(
     return result;
   };
 
+  /** When a build's C3 ends, unix seconds: its build phase ends there, right after its last purchase,
+   *  not at its last sale's end. */
+  const c3StartAbs = context.ascensionStartTime + ((startState.lastStepTime || 0) - context.planStartOffset);
+  const endOf = (result: ShiftResult) => c3StartAbs + result.elapsedSeconds;
+
   /** One sale count's builds: the Tier 13 attempt first, then the plain build unless it succeeded. */
   let tier13KnownImpossible = skipTier13Attempts;
   const buildsFor = (saleCount: number): C3Variant[] => {
@@ -667,10 +701,11 @@ export function runC3Variants(
       const impossible = !isTierUnlocked(result.endState.researchLevels, maxTier);
       if (impossible) tier13KnownImpossible = true;
       else tier13Succeeded = true;
-      out.push({ saleCount, attemptTier13Unlock: true, buildPhaseEnd, result, impossible });
+      out.push({ saleCount, attemptTier13Unlock: true, buildPhaseEnd: endOf(result), result, impossible });
     }
     if (!tier13Succeeded) {
-      out.push({ saleCount, attemptTier13Unlock: false, buildPhaseEnd, result: run(saleCount, false, buildPhaseEnd), impossible: false });
+      const result = run(saleCount, false, buildPhaseEnd);
+      out.push({ saleCount, attemptTier13Unlock: false, buildPhaseEnd: endOf(result), result, impossible: false });
     }
     return out;
   };
@@ -681,15 +716,14 @@ export function runC3Variants(
   const oneSaleEnd = getBuildPhaseEndForSaleCount(context.ascensionStartTime, 1);
   const fullRate = oneSale.filter(v => {
     if (v.impossible) return false;
-    const end = context.ascensionStartTime + ((startState.lastStepTime || 0) - context.planStartOffset) + v.result.elapsedSeconds;
-    return deliveryResearchDone(v.result.endState, context, modifiersOf(v.result.endState, context), end);
+    return deliveryResearchDone(v.result.endState, context, modifiersOf(v.result.endState, context), endOf(v.result));
   });
 
   if (fullRate.length > 0) {
     // Buy-now: the same Tier 13 choice as a full-rate 1-sale build (the plain one when both are).
     const attemptTier13Unlock = fullRate.every(v => v.attemptTier13Unlock);
     const result = run(0, attemptTier13Unlock, oneSaleEnd, true);
-    const c3End = context.ascensionStartTime + ((startState.lastStepTime || 0) - context.planStartOffset) + result.elapsedSeconds;
+    const c3End = endOf(result);
     const reachedTier13 = !attemptTier13Unlock || isTierUnlocked(result.endState.researchLevels, maxTier);
     if (reachedTier13 && c3End < getSaleStartForEnd(oneSaleEnd)) {
       variants.push({ saleCount: 0, attemptTier13Unlock, buildPhaseEnd: c3End, result, impossible: false });

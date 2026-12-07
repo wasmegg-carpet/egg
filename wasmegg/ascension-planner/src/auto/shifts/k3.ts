@@ -79,7 +79,8 @@ export function runK3(
 
     if (neededTE > 0) {
       const teWaitTime = timeToEarnTE(currentEggsDelivered, peakELR, neededTE);
-      // We wait until buildPhaseEnd (end of sale) but extend it if more TE is needed.
+      // We wait until buildPhaseEnd (C3's last purchase, so usually already past) but extend it if
+      // more TE is needed.
       waitDuration = Math.max(waitDuration, teWaitTime);
     }
   }

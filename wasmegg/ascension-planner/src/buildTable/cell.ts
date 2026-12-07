@@ -62,7 +62,8 @@ export interface BuildParams {
   tier13: boolean;
   /** When K3's wait begins: the build and K3's purchases done. */
   waitStart: number;
-  /** When the build's last sale ends (`buildPhaseEnd`): K3 waits at least this long. */
+  /** When the build phase ends (`buildPhaseEnd`): C3's last purchase, which may be before its last
+   *  sale ends. K3 waits at least this long. */
   saleEnd: number;
   /** The peak delivery rate every wait runs at, eggs per second. */
   peakELR: number;

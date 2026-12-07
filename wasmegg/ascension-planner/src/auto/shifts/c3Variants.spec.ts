@@ -11,7 +11,8 @@ import { buildName } from '@/lib/chainFinder/buildName';
 function variantsAt(te: number, h: number) {
   const context = contextAt(maxedContext(), hourStart(h));
   const pre = runUntilShift(startStateAt(maxedBaseState(), te), context, 'C3');
-  return { context, variants: runC3Variants(pre.state, context, 3, false).filter(v => !v.impossible) };
+  const c3Start = context.ascensionStartTime + ((pre.state.lastStepTime || 0) - context.planStartOffset);
+  return { context, c3Start, variants: runC3Variants(pre.state, context, 3, false).filter(v => !v.impossible) };
 }
 
 const TUESDAY_9 = 24 + 9;
@@ -40,6 +41,26 @@ describe('runC3Variants', () => {
     expect(keys.some(k => k.startsWith('2-sale'))).toBe(true);
     expect(keys.some(k => k.startsWith('3-sale'))).toBe(true);
   }, 120_000);
+});
+
+describe('every build ends at its last purchase', () => {
+  // TE 450 from Tuesday buys everything at once; TE 300 from Monday finishes its 3-sale build in the
+  // second sale. Both used to wait days for a sale with nothing left to buy.
+  it.each([
+    [450, TUESDAY_9],
+    [300, 0],
+    [250, TUESDAY_9],
+  ])('TE %i, hour %i', (te, h) => {
+    const { c3Start, variants } = variantsAt(te, h);
+    expect(variants.length).toBeGreaterThan(0);
+    for (const v of variants) {
+      const actions = v.result.actions;
+      const last = actions.map(a => a.type).lastIndexOf('buy_research');
+      expect(actions.slice(last + 1).filter(a => a.totalTimeSeconds > 0)).toEqual([]);
+      // K3 waits only for its TE target, not for the last sale to end.
+      expect(v.buildPhaseEnd).toBeCloseTo(c3Start + v.result.elapsedSeconds, 3);
+    }
+  }, 300_000);
 });
 
 describe('buy-now in the Chain Finder', () => {
