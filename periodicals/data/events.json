@@ -30148,5 +30148,14 @@
     "startTimestamp": 1796662800,
     "type": "hab-sale",
     "ultra": true
+  },
+  {
+    "endTimestamp": 1796835600,
+    "id": "event-12-8",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1796749200,
+    "type": "vehicle-sale",
+    "ultra": false
   }
 ]
