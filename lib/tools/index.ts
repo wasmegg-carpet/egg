@@ -189,6 +189,14 @@ export const tools = [
     whatsNew: 'Added earning bonus planner.',
   }),
   new Tool({
+    id: 'can-i-solo-this',
+    url: '/can-i-solo-this/',
+    title: 'Can I solo this?',
+    iconUrl: iconURL('egginc/egg_of_prophecy.png'),
+    description:
+      'Which contract eggs you can max all research on by yourself, how long it takes, and how many Eggs of Prophecy or prestige stacks it takes to get the next egg under your target time',
+  }),
+  new Tool({
     id: 'shell-company',
     url: '/shell-company/',
     title: 'Shell company',
