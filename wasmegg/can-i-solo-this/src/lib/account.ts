@@ -10,6 +10,38 @@ export interface EquippedSet {
   soulBonus: number;
   prophecyBonus: number;
   total: number; // soul + prophecy bonus, used to rank sets with equal egg value
+  cubeDiscount: number | null; // Puzzle Cube research discount if one is in this set
+}
+
+const Name = ei.ArtifactSpec.Name;
+
+/** Research discount (0..1) of a puzzle cube; the game stores it as a negative effect. */
+function cubeDiscountOf(artifact: Artifact): number {
+  return Math.abs(artifact.effectDelta);
+}
+
+/** Best Puzzle Cube anywhere in the inventory as a research discount, or null if none is owned. */
+export function bestCubeDiscount(backup: ei.IBackup): number | null {
+  let best: number | null = null;
+  for (const item of backup.artifactsDb?.inventoryItems ?? []) {
+    const spec = item.artifact?.spec;
+    if (!spec || spec.name !== Name.PUZZLE_CUBE) continue;
+    const d = cubeDiscountOf(new Artifact(newItem(spec), []));
+    if (best === null || d > best) best = d;
+  }
+  return best;
+}
+
+/** Hab space multiplier of the best Ornate Gusset in the inventory (1 if none is owned). */
+export function bestGussetMultiplier(backup: ei.IBackup): number {
+  let best = 1;
+  for (const item of backup.artifactsDb?.inventoryItems ?? []) {
+    const spec = item.artifact?.spec;
+    if (!spec || spec.name !== Name.ORNATE_GUSSET) continue;
+    const m = new ArtifactSet([new Artifact(newItem(spec), [])], false).habSpaceMultiplier;
+    if (m > best) best = m;
+  }
+  return best;
 }
 
 function epicLevel(backup: ei.IBackup, id: string): number {
@@ -53,7 +85,9 @@ export function equippedSets(backup: ei.IBackup): EquippedSet[] {
     }
     if (artifacts.length === 0) return;
     const aset = new ArtifactSet(artifacts, false);
+    const cube = artifacts.find(a => a.afxId === Name.PUZZLE_CUBE);
     sets.push({
+      cubeDiscount: cube ? cubeDiscountOf(cube) : null,
       label: `Set ${index + 1}`,
       hosts: artifacts.map(a => a.name).join(', '),
       eggValue: aset.eggValueMultiplier,

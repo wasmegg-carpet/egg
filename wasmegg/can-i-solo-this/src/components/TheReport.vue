@@ -57,12 +57,21 @@
           <input v-model.number="eot" type="number" min="0" class="mt-1 block w-full rounded border-gray-300 text-sm" />
         </label>
         <label class="block">
-          <span class="text-xs text-gray-500">Contract type (research discount)</span>
+          <span class="text-xs text-gray-500">Contract type. Puzzle Cube used: {{ cubeSource }}.</span>
           <select v-model="dayType" class="mt-1 block w-full rounded border-gray-300 text-sm">
-            <option value="weekday">Normal contract (Puzzle Cube 53%)</option>
-            <option value="saturday">Saturday 70%-off contract (stacked 85.9%)</option>
+            <option value="weekday">Normal contract (cube only: {{ (cubeDiscount * 100).toFixed(0) }}% off)</option>
+            <option value="saturday">
+              70%-off contract (cube stacked: {{ ((1 - (1 - cubeDiscount) * 0.3) * 100).toFixed(1) }}% off)
+            </option>
             <option value="custom">Custom discount</option>
           </select>
+        </label>
+        <label class="block">
+          <span class="text-xs text-gray-500"
+            >Max population. Empty = {{ formatEI(autoMaxHab) }} (4 Chicken Universe habs, maxed hab research,
+            {{ gussetNote }}). Type your in-game figure to override.</span
+          >
+          <input v-model="maxHabOverride" type="text" class="mt-1 block w-full rounded border-gray-300 text-sm" />
         </label>
         <label v-if="dayType === 'custom'" class="block">
           <span class="text-xs text-gray-500">Custom discount (0 to 0.95)</span>
@@ -74,9 +83,7 @@
           />
         </label>
         <label class="block">
-          <span class="text-xs text-gray-500"
-            >Tachyon prisms, summed multiplier (3 green prisms = 30, with boosts 40)</span
-          >
+          <span class="text-xs text-gray-500">Tachyon prisms, summed multiplier (3 tach prisms = 30)</span>
           <input
             v-model.number="prisms"
             type="number"
@@ -126,9 +133,9 @@
         </label>
       </div>
       <div class="text-xs text-gray-500">
-        Assumptions: online play, one empty contract farm, max hab {{ formatEI(DEFAULT_MAX_HAB) }}, no Supreme or beacon
-        boosts, researches bought cheapest first. Coop column assumes teammates give +50% laying and +30% earnings. Lab
-        Upgrade level {{ acc.labUpgrade }} is read from your save.
+        Assumptions: online play, one empty contract farm, max hab {{ formatEI(maxHab) }}, no Supreme or beacon boosts,
+        researches bought cheapest first. Coop column assumes teammates give +50% laying and +30% earnings. Lab Upgrade
+        level {{ acc.labUpgrade }} is read from your save.
       </div>
     </div>
 
@@ -215,8 +222,8 @@ import dayjs from 'dayjs';
 import localizedFormat from 'dayjs/plugin/localizedFormat';
 import { requestFirstContact } from 'lib';
 
-import { accountFromBackup, bestSetIndex, equippedSets } from '@/lib/account';
-import { DEFAULT_MAX_HAB, earningBonusPercent } from '@/lib/model';
+import { accountFromBackup, bestCubeDiscount, bestGussetMultiplier, bestSetIndex, equippedSets } from '@/lib/account';
+import { earningBonusPercent, maxHabSpace } from '@/lib/model';
 import { commonResearches } from '@/lib/researchData';
 import { LADDER, LadderRow, PlanRow, PlannerInputs, defaultConfig, ebForTime, ladderRow, planRow } from '@/lib/solver';
 import { formatDuration, formatEI, formatWhole, parseEI } from '@/lib/units';
@@ -265,9 +272,36 @@ const artEggValue = computed(() => {
   return isFinite(o) && o > 0 ? o : (chosenSet.value?.eggValue ?? 1);
 });
 
-const discount = computed(() =>
-  dayType.value === 'weekday' ? 0.53 : dayType.value === 'saturday' ? 0.859 : customDiscount.value
-);
+// Puzzle Cube: the one equipped in the chosen set, else the best cube owned (assumed to be put on
+// for research), else no discount.
+const bestOwnedCube = bestCubeDiscount(backup);
+const cubeDiscount = computed(() => {
+  const equipped = chosenSet.value?.cubeDiscount;
+  return equipped ?? bestOwnedCube ?? 0;
+});
+const cubeSource = computed(() => {
+  if (chosenSet.value?.cubeDiscount != null) return 'the one equipped in the chosen set';
+  if (bestOwnedCube !== null) return 'none equipped, so your best owned cube is assumed';
+  return 'none owned';
+});
+
+// Max population: four Chicken Universe habs, maxed hab research, best gusset owned.
+const gussetMultiplier = bestGussetMultiplier(backup);
+const autoMaxHab = maxHabSpace(commonResearches, gussetMultiplier);
+const gussetNote = `your best Ornate Gusset x${gussetMultiplier.toFixed(2)}`;
+const maxHabOverride = ref('');
+const maxHab = computed(() => {
+  const o = maxHabOverride.value.trim() ? parseEI(maxHabOverride.value) : NaN;
+  // Accepts plain numbers and EI suffixes, e.g. 14.19B.
+  return isFinite(o) && o > 0 ? o : autoMaxHab;
+});
+
+const discount = computed(() => {
+  const cube = cubeDiscount.value;
+  if (dayType.value === 'weekday') return cube;
+  if (dayType.value === 'saturday') return 1 - (1 - cube) * 0.3;
+  return customDiscount.value;
+});
 
 const perEop = computed(() => 1 + 0.05 + 0.01 * acc.value.prophecyBonus + acc.value.artProphBonus);
 
@@ -298,6 +332,7 @@ function schedule() {
 function recompute() {
   const cfg = defaultConfig({
     discount: discount.value,
+    maxHab: maxHab.value,
     prisms: prisms.value,
     artEggValue: artEggValue.value,
     durationDays,
@@ -334,6 +369,7 @@ watch(
     eot,
     dayType,
     customDiscount,
+    maxHabOverride,
     prisms,
     targetMinutes,
     eopRemaining,

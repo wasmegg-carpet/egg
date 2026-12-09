@@ -114,6 +114,21 @@ export interface Scenario {
 
 export const DEFAULT_MAX_HAB = 1.419e10;
 
+/**
+ * Population cap of a farm with four Chicken Universe habs, every hab space research maxed and the
+ * given Ornate Gusset multiplier. Other hab space effects (for example colleggtibles) are not known
+ * from the save, so players can override the result.
+ */
+export function maxHabSpace(researches: Research[], gussetMultiplier: number): number {
+  const universe = HABS[HABS.length - 1][1];
+  let research = 1;
+  for (const r of researches) {
+    if (!r.categories.includes('hab_capacity')) continue;
+    research *= r.compound === 'multiplicative' ? r.perLevel ** r.levels : 1 + r.perLevel * r.levels;
+  }
+  return 4 * universe * research * gussetMultiplier;
+}
+
 // ---------------------------------------------------------------------------
 // Farm simulation
 // ---------------------------------------------------------------------------
