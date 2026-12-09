@@ -68,10 +68,23 @@
         </label>
         <label class="block">
           <span class="text-xs text-gray-500"
-            >Max population. Empty = {{ formatEI(autoMaxHab) }} (4 Chicken Universe habs, maxed hab research,
-            {{ gussetNote }}). Type your in-game figure to override.</span
+            >Max population (override). Calculated: {{ formatEI(autoMaxHab) }} from 4 Chicken Universe habs, maxed hab
+            research and {{ gussetNote }}. If your in-game max population is different, type it here (for example
+            14.19B).</span
           >
-          <input v-model="maxHabOverride" type="text" class="mt-1 block w-full rounded border-gray-300 text-sm" />
+          <input
+            v-model="maxHabOverride"
+            type="text"
+            :placeholder="formatEI(autoMaxHab)"
+            class="mt-1 block w-full rounded border-gray-300 text-sm"
+          />
+          <span v-if="maxHabState === 'override'" class="text-xs text-green-700">
+            Using your figure: {{ formatEI(maxHab) }}.
+            <a href="#" class="underline" @click.prevent="maxHabOverride = ''">Use the calculated value</a>
+          </span>
+          <span v-else-if="maxHabState === 'invalid'" class="text-xs text-red-700">
+            Could not read that number, so the calculated {{ formatEI(autoMaxHab) }} is being used.
+          </span>
         </label>
         <label v-if="dayType === 'custom'" class="block">
           <span class="text-xs text-gray-500">Custom discount (0 to 0.95)</span>
@@ -290,11 +303,13 @@ const gussetMultiplier = bestGussetMultiplier(backup);
 const autoMaxHab = maxHabSpace(commonResearches, gussetMultiplier);
 const gussetNote = `your best Ornate Gusset x${gussetMultiplier.toFixed(2)}`;
 const maxHabOverride = ref('');
-const maxHab = computed(() => {
-  const o = maxHabOverride.value.trim() ? parseEI(maxHabOverride.value) : NaN;
-  // Accepts plain numbers and EI suffixes, e.g. 14.19B.
-  return isFinite(o) && o > 0 ? o : autoMaxHab;
+// Accepts plain numbers and EI suffixes, e.g. 14.19B.
+const parsedMaxHab = computed(() => (maxHabOverride.value.trim() ? parseEI(maxHabOverride.value) : NaN));
+const maxHabState = computed<'auto' | 'override' | 'invalid'>(() => {
+  if (!maxHabOverride.value.trim()) return 'auto';
+  return isFinite(parsedMaxHab.value) && parsedMaxHab.value > 0 ? 'override' : 'invalid';
 });
+const maxHab = computed(() => (maxHabState.value === 'override' ? parsedMaxHab.value : autoMaxHab));
 
 const discount = computed(() => {
   const cube = cubeDiscount.value;
