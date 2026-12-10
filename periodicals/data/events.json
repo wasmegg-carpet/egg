@@ -30184,5 +30184,14 @@
     "startTimestamp": 1796835600,
     "type": "boost-duration",
     "ultra": true
+  },
+  {
+    "endTimestamp": 1797008400,
+    "id": "event-12-10",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1796922000,
+    "type": "drone-boost",
+    "ultra": false
   }
 ]
