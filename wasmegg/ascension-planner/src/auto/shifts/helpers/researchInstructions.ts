@@ -288,11 +288,40 @@ export function replayAsInstructions(
     helpers.advanceTime(Math.max(target - now, AFFORDABLE_EPSILON_SECONDS));
   }
 
+  mergeBackToBackWaits(actions);
+
   return {
     actions: helpers.getActions(),
     elapsedSeconds: helpers.getElapsedSeconds(),
     endState: helpers.getState(),
   };
+}
+
+/**
+ * Folds each plain `wait_for_time` straight after another into that one, in place. A trip's wait
+ * can be followed by a float-residue wait (around 1e-14 s) that `buyResearch` logs when the bank
+ * comes up a rounding error short. Loading a plan folds only the wait right before a purchase into
+ * it (stores/actions/io.ts), so the residue became the purchase's "Save 0s" and the real wait was
+ * left as its own row between purchases. Availability holds stay their own row.
+ */
+export function mergeBackToBackWaits(actions: Action[]): void {
+  const isPlainWait = (a: Action | undefined) =>
+    a?.type === 'wait_for_time' && !(a.payload as { availability?: unknown }).availability;
+  let out = 0;
+  for (let i = 0; i < actions.length; i++) {
+    const action = actions[i];
+    const prev = out > 0 ? actions[out - 1] : undefined;
+    if (isPlainWait(action) && isPlainWait(prev)) {
+      const seconds = (prev!.totalTimeSeconds || 0) + (action.totalTimeSeconds || 0);
+      prev!.totalTimeSeconds = seconds;
+      prev!.payload = { ...prev!.payload, totalTimeSeconds: seconds };
+      prev!.bankDelta = (prev!.bankDelta || 0) + (action.bankDelta || 0);
+      prev!.endState = action.endState;
+      continue;
+    }
+    actions[out++] = action;
+  }
+  actions.length = out;
 }
 
 /** Where a shift's research starts: what `asResearchInstructions` replays from. */

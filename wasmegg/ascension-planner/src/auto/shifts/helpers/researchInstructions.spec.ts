@@ -61,6 +61,17 @@ describe('research instructions (C1)', () => {
     }
   });
 
+  // A trip's wait followed by a float-residue wait left the real wait as its own row between
+  // purchases once loading folded the residue into the purchase (seen at 150 and 250 TE).
+  test.each([150, 250, 350])('TE %i: one wait before each trip, never two in a row', te => {
+    const replay = c1(te, true);
+    const plainWait = (a: Action) =>
+      a.type === 'wait_for_time' && !(a.payload as { availability?: unknown }).availability;
+    for (let i = 1; i < replay.actions.length; i++) {
+      expect(plainWait(replay.actions[i - 1]) && plainWait(replay.actions[i])).toBe(false);
+    }
+  });
+
   test('every instruction of 2+ purchases is one group: finished tiers, or one research', () => {
     const replay = c1(250, true);
     const groups = groupSmartBuys(replay.actions).filter(r => r.kind === 'smart_buy');
