@@ -139,6 +139,10 @@ export async function requestConfig(_userid?: string): Promise<ei.IConfigRespons
   }
 }
 
+// The server returns an empty response unless the request carries a user ID and a client version.
+// 999 asks for the latest periodicals, matching what the periodicals updater sends.
+const PERIODICALS_CLIENT_VERSION = 999;
+
 /**
  * @param [userId]
  * @returns
@@ -149,6 +153,8 @@ export async function requestPeriodicals(userId?: string): Promise<ei.IPeriodica
   userId = userId ?? defaultUserId;
   const requestPayload: ei.IGetPeriodicalsRequest = {
     rinfo: basicRequestInfo(userId),
+    userId,
+    currentClientVersion: PERIODICALS_CLIENT_VERSION,
   };
   const encodedRequestPayload = encodeMessage(ei.GetPeriodicalsRequest, requestPayload);
   const encodedResponsePayload = await request('/ei/get_periodicals', encodedRequestPayload);
