@@ -37,6 +37,8 @@ export interface ChainedAscension {
     teEarned: Record<string, number>;
     /** `useAvailabilityStore().activeKey` the chain was generated with ('' or absent: no schedule). */
     availability?: string;
+    /** `researchInstructions` the chain was generated with (absent: off, from before it existed). */
+    researchInstructions?: boolean;
   };
   /** True when this ascension was silently injected to reach 490 TE, not entered by the user. */
   forcedTarget490?: boolean;
@@ -91,8 +93,8 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
   const targetTE = ref<string>('');
   const targetEndDate = ref('');
   const targetEndTime = ref('');
-  const nextGoals = ref<Record<number, { te: number | null, date: string, time: string }>>({
-    0: { te: 490, date: '', time: '' }
+  const nextGoals = ref<Record<number, { te: number | null; date: string; time: string }>>({
+    0: { te: 490, date: '', time: '' },
   });
 
   const planVariantOverrides = ref<Record<number, VariantKey>>({});
@@ -110,6 +112,9 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
    */
   const endTimeOverrides = ref<Record<number, number>>({});
   const deferForEarningsMode = ref(false);
+  /** C1-C3's research as instructions a player can follow rather than each level the instant it's
+   *  affordable (SimulationContext.researchInstructions). On by default. */
+  const researchInstructions = ref(true);
   /** Setup-form artifact/stone inputs (Virtue Progress), used by every ascension without an override.
    * Null until seeded from the backup (or from the manual planner's saved sets when there's none). */
   const loadoutInputs = ref<AutoLoadoutInputs | null>(null);
@@ -130,7 +135,7 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     targetTE: string;
     targetEndDate?: string;
     targetEndTime?: string;
-    nextGoals: Record<number, { te: number | null, date: string, time: string }>;
+    nextGoals: Record<number, { te: number | null; date: string; time: string }>;
     planVariantOverrides?: Record<number, VariantKey>;
     endTimeOverrides?: Record<number, number>;
     loadoutInputs?: AutoLoadoutInputs | null;
@@ -191,6 +196,7 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     replacedVariants,
     endTimeOverrides,
     deferForEarningsMode,
+    researchInstructions,
     loadoutInputs,
     defaultLoadoutInputs,
     loadoutOverrides,

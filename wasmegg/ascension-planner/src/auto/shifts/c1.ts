@@ -15,6 +15,7 @@ import { computeSnapshot } from 'lib/planners/engine/compute';
 import { isResearchSaleActive, getNextSaleEnd } from 'lib/planners/events';
 import { getOptimalEarningsSet, activeSlots } from '@/lib/artifacts';
 import { socketEarningsStones } from '../loadout/resolve';
+import { asResearchInstructions, type ResearchStart } from './helpers/researchInstructions';
 
 const FLEET_RESEARCH_IDS = [
   'vehicle_reliablity',
@@ -48,6 +49,10 @@ const MAX_FLEET_BUDGET_SECONDS = 30 * 24 * 3600;
  *    pre-attempt checkpoint) so the time it would've burned goes to step 5 instead.
  * 5. Spend whatever time remains buying research in ROI order, skipping any that can't be saved up
  *    for in the time left.
+ *
+ * With `context.researchInstructions`, steps 1-5 only decide what to buy: those purchases are then
+ * replayed as instructions a player can follow (helpers/researchInstructions.ts), which takes
+ * longer than the time limit says.
  */
 export function runC1(
   startState: EngineState,
@@ -119,6 +124,9 @@ export function runC1(
       actions.push(equipped.action);
     }
   }
+
+  // Where the research starts: what `context.researchInstructions` replays from.
+  const researchStart: ResearchStart = { state: currentState, elapsedSeconds, actionsLength: actions.length };
 
   const remainingBudget = () => timeLimit - elapsedSeconds;
   // Steps 1-3 (fleet research): uncapped on a shift-saving build path (`ShiftSavingOptions.c1MaxFleet`),
@@ -252,9 +260,5 @@ export function runC1(
     endState: roiHelpers.getState(),
   });
 
-  return {
-    actions,
-    elapsedSeconds,
-    endState: currentState,
-  };
+  return asResearchInstructions(context, researchStart, { actions, elapsedSeconds, endState: currentState });
 }

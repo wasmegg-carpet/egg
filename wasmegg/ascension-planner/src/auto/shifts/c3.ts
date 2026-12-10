@@ -9,6 +9,7 @@ import {
   runSmartBuyForSeconds,
 } from './helpers/milestones';
 import { applyShiftAction } from './helpers/actionHelpers';
+import { asResearchInstructions, type ResearchStart } from './helpers/researchInstructions';
 import { holdBuildPhase } from './helpers/availability';
 import { advanceTimeWithBoundaries } from './helpers/advanceTime';
 import { runWithEarningsEventDeferral, MULTI_LAYERING_ID } from './helpers/earningsEventDeferral';
@@ -391,21 +392,21 @@ export function runC3(
   currentState = shifted.state;
   actions.push(shifted.action);
   if (shifted.saleToggleAction) actions.push(shifted.saleToggleAction);
-  // The shift and any hold before it: never cut back into.
-  const shiftActionsLength = actions.length;
+  // Where the research starts: what `context.researchInstructions` replays from.
+  const researchStart: ResearchStart = { state: currentState, elapsedSeconds, actionsLength: actions.length };
   // The shift ends right after its last purchase: a wait after it (for a sale that has nothing
   // left to buy) is dropped, so the build phase ends there too (`runC3Variants`).
   const done = (): ShiftResult => {
     const cut = atLastPurchase;
     if (cut && actions.slice(lastBuyIndex(actions) + 1).some(a => a.totalTimeSeconds)) {
       const length = cut.lastAction ? actions.indexOf(cut.lastAction) + 1 : 0;
-      if (length >= shiftActionsLength && length > lastBuyIndex(actions)) {
+      if (length >= researchStart.actionsLength && length > lastBuyIndex(actions)) {
         actions.length = length;
         currentState = cut.state;
         elapsedSeconds = cut.elapsedSeconds;
       }
     }
-    return { actions, elapsedSeconds, endState: currentState };
+    return asResearchInstructions(context, researchStart, { actions, elapsedSeconds, endState: currentState });
   };
 
   // 1a. Opening smart-buy sweep — see this function's own top-level doc comment (step 1a) for why

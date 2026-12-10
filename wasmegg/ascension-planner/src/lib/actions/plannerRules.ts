@@ -195,7 +195,11 @@ export function plannerComputedFields(state: EngineState) {
 
 /** The simulation context fields only this planner has. */
 export function plannerContextFields() {
-  return { deferForEarningsMode: useAutoPlannerStore().deferForEarningsMode };
+  const autoPlanner = useAutoPlannerStore();
+  return {
+    deferForEarningsMode: autoPlanner.deferForEarningsMode,
+    researchInstructions: autoPlanner.researchInstructions,
+  };
 }
 
 /** This planner's engine state taken from a snapshot. Runs without Pinia in workers, so it can't use stores. */

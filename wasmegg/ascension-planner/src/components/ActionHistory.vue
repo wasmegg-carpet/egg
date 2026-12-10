@@ -62,6 +62,7 @@ import { useActionsStore } from '@/stores/actions';
 import { usePlanStore } from '@/stores/plan';
 import { formatNumber, formatPrice } from '@/lib/format';
 import { compactActionHistory } from 'lib/planners/composables/useCompactActionHistory';
+import { smartBuyNoteByActionId } from 'lib/planners/actions/smartBuyGroups';
 import ActionHistoryItem from 'ui/components/planners/ActionHistoryItem.vue';
 import ActionGroup from './ActionGroup.vue';
 
@@ -275,9 +276,12 @@ const filteredGroupedActions = computed<GroupedItem[]>(() => {
         // If all internal actions of the shift are completed, hide it.
         if (shiftStatus === 'completed') return null;
 
-        // Filter actions to show only incomplete/NA
+        // Filter actions to show only incomplete/NA. A group that isn't finished keeps all of its
+        // actions, so it still shows as one row (its done purchases are checked off inside it).
+        const groupNotes = smartBuyNoteByActionId(group.actions);
         const filteredActions = group.actions.filter(a => {
-          const status = actionsStore.getActionReconciliationStatus(a);
+          const note = groupNotes.get(a.id);
+          const status = actionsStore.getActionReconciliationStatus(note ?? a);
           return status !== 'completed';
         });
 

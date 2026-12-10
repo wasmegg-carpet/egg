@@ -15,6 +15,7 @@ import {
   generateActionId,
 } from '@planner/types';
 import { evaluateAction } from '../../actions/reconciliation';
+import { groupSmartBuys, type SmartBuyGroup } from '../../actions/smartBuyGroups';
 import { type HabId } from '@planner/lib/habs';
 import { PROFILE } from '@planner/lib/profile';
 import { applyPlannerStartDefaults, syncPlannerFarmEgg } from '@planner/lib/actions/plannerRules';
@@ -134,6 +135,15 @@ export const useActionsStore = defineStore('actions', {
       return vStore.planStartTime.getTime() / 1000;
     },
 
+    /** Each smart buy / instruction group in the plan, by its note's id. */
+    smartBuyGroupByNoteId(): Map<string, SmartBuyGroup> {
+      const groups = new Map<string, SmartBuyGroup>();
+      for (const row of groupSmartBuys(this.actions)) {
+        if (row.kind === 'smart_buy') groups.set(row.group.note.id, row.group);
+      }
+      return groups;
+    },
+
     getActionReconciliationStatus() {
       return (action: Action): 'completed' | 'pending' | 'na' => {
         if (!this.isReconciling) return 'na';
@@ -141,6 +151,16 @@ export const useActionsStore = defineStore('actions', {
         // Check manual overrides first
         if (this.activePlanId && this.manualOverrides[this.activePlanId]?.[action.id]) {
           return 'completed';
+        }
+
+        // A group's note is done when everything it bought is: it completes itself.
+        const group = action.type === 'notification' ? this.smartBuyGroupByNoteId.get(action.id) : undefined;
+        if (group) {
+          const statuses = group.actions
+            .filter(a => a.type === 'buy_research')
+            .map(a => this.getActionReconciliationStatus(a));
+          if (statuses.some(s => s === 'pending')) return 'pending';
+          return statuses.some(s => s === 'completed') ? 'completed' : 'na';
         }
 
         const initialStateStore = useInitialStateStore();

@@ -75,6 +75,13 @@ export interface SimulationContext {
    * scripts/rotationExperiment.ts. Absent means the normal rotation, so plans are unchanged.
    */
   shiftSaving?: ShiftSavingOptions;
+  /**
+   * Auto planner only: C1, C2 and C3 lay out their research as instructions a player can follow (buy runs,
+   * grouped per research, sorted down the research list, at least a minute offline between them;
+   * see auto/shifts/helpers/researchInstructions.ts) instead of each level the instant it's
+   * affordable. Absent means the continuous plan, so tables and other callers are unchanged.
+   */
+  researchInstructions?: boolean;
   // TODO: Add any other global context needed (e.g. events?)
 }
 

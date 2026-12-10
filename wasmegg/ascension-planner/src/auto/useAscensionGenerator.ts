@@ -418,6 +418,7 @@ export function useAscensionGenerator() {
         startTime: startTime.value,
         teEarned: { ...truthEggsStore.teEarned },
         availability: availabilityStore.activeKey,
+        researchInstructions: autoPlannerStore.researchInstructions,
       };
 
       const lastA1 = ascensionChain.value[0];
@@ -427,7 +428,8 @@ export function useAscensionGenerator() {
         startDate.value !== lastA1.initialParams.startDate ||
         startTime.value !== lastA1.initialParams.startTime ||
         JSON.stringify(truthEggsStore.teEarned) !== JSON.stringify(lastA1.initialParams.teEarned) ||
-        (lastA1.initialParams.availability ?? '') !== availabilityStore.activeKey;
+        (lastA1.initialParams.availability ?? '') !== availabilityStore.activeKey ||
+        (lastA1.initialParams.researchInstructions ?? false) !== autoPlannerStore.researchInstructions;
 
       const firstDiffIdx = initialParamsDirty
         ? 0
