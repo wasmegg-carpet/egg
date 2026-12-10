@@ -21,6 +21,14 @@
         <li class="text-green-700 dark:text-green-300">Active contracts are marked in green.</li>
 
         <li class="text-green-700 dark:text-green-300">
+          The
+          <router-link :to="{ name: 'eggbert' }" class="underline">Eggbert page</router-link>
+          lists each day's contracts and events, with arrows to page back through previous days. Contracts and events
+          each have a "Copy for Discord" button that puts a summary on your clipboard, ready to be pasted into the
+          #contracts channel.
+        </li>
+
+        <li class="text-green-700 dark:text-green-300">
           When a new contract is released, it may take some time before it is added to the master list. In the mean
           time, you can check associated coop statuses by manually entering the contract ID. Note that the contract ID
           is not visible within the game. If you're on the
