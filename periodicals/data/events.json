@@ -30193,5 +30193,23 @@
     "startTimestamp": 1796922000,
     "type": "drone-boost",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1797094800,
+    "id": "event-12-11",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1797008400,
+    "type": "research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797094800,
+    "id": "ultra-12-11",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1797008400,
+    "type": "vehicle-sale",
+    "ultra": true
   }
 ]
