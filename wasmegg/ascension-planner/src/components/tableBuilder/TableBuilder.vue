@@ -47,7 +47,8 @@
     <h3 class="text-sm font-bold text-slate-800 mt-8 mb-1">Lookup table</h3>
     <p class="text-xs text-slate-500 mb-4">
       Simulates every hour of the week for each start TE on a maxed account with this delivery set, then downloads
-      the table as a .bin file. A table already built for this set (the stored one, or a file) can be extended
+      the table as a .bin file. Its earnings artifacts are always the maxed set: Chain Finder reads weaker ones as a
+      lower start TE, so a table for them has to reach lower than your TE (below). A table already built for this set (the stored one, or a file) can be extended
       instead: only the start TEs it lacks are simulated.
     </p>
     <ExistingTablePanel class="mb-4" />

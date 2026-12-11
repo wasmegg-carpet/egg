@@ -170,11 +170,13 @@
           <span
             v-if="store.header && store.earningsShift > 0"
             class="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-700"
+            :title="shiftTitle"
             >−{{ store.earningsShift.toFixed(2) }} CTE</span
           >
           <span class="ml-auto truncate text-[11px] text-slate-400">{{ artifactsSummary }}</span>
         </button>
         <div v-if="artifactsOpen" class="space-y-2 border-t border-slate-200 px-4 py-4">
+          <p v-if="store.header && store.earningsShift > 0" class="text-[11px] text-slate-500">{{ shiftTitle }}</p>
           <AutoLoadoutEditor
             v-model="store.loadout"
             :default-value="store.defaultLoadout"
@@ -336,6 +338,16 @@ const tableDetails = computed(() => {
 /** Ticks once a minute so "last sync … ago" stays current. */
 /** Artifacts & stones, folded away until asked for. */
 const artifactsOpen = ref(false);
+/** Why the earnings shift moves the rows the search reads, with the player's start TE as the example. */
+const shiftTitle = computed(() => {
+  const shift = store.earningsShift;
+  const te = store.startTE;
+  return (
+    `Tables are built on maxed earnings artifacts. Yours earn ${shift.toFixed(2)} TE less, so the table is read that ` +
+    `much lower: your ${te} TE uses start TE ${Math.floor(te - shift)}'s row, and a table has to reach that low to cover you.`
+  );
+});
+
 const artifactsSummary = computed(() => {
   const from = !loadoutInputsEqual(store.loadout, store.defaultLoadout)
     ? 'Edited'

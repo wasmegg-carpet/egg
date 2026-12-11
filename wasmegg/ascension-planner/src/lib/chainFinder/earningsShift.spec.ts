@@ -2,12 +2,31 @@
 import { describe, expect, it } from 'vitest';
 import { AfxName, AfxRarity, invArtifact, invStone, syntheticBackup } from '@/auto/loadout/testBackup';
 import { MAXED_DELIVERY, maxedLoadoutInputs } from '@/buildTable/maxedAccount';
-import { chainFinderLoadoutFromBackup, deliveryMatchesTable, earningsShift } from './earningsShift';
+import {
+  chainFinderLoadoutFromBackup,
+  deliveryMatchesTable,
+  earningsShift,
+  maxedCteBonus,
+  saveTableRow,
+} from './earningsShift';
 import { canonicalDelivered, rebase, tailTo } from './precomputedLeg';
 import { loadSpecTable } from './specTable';
 import { shiftedLookup, tablePeak } from './table';
 
 const table = await loadSpecTable();
+
+/** The same save as `save`, as a backup. */
+function saveBackup(ankh: [number, number] = [4, AfxRarity.LEGENDARY]) {
+  const backup = syntheticBackup([
+    invArtifact(AfxName.TUNGSTEN_ANKH, ...ankh),
+    invArtifact(AfxName.DEMETERS_NECKLACE, 4, AfxRarity.LEGENDARY),
+    invArtifact(AfxName.LUNAR_TOTEM, 4, AfxRarity.LEGENDARY),
+    invArtifact(AfxName.PUZZLE_CUBE, 4, AfxRarity.LEGENDARY),
+    invStone(AfxName.LUNAR_STONE, 4, 12),
+  ]);
+  backup.game = { ...backup.game, permitLevel: 1 };
+  return backup;
+}
 
 /** A pro-permit save with the four earnings artifacts at `tiers` (T4L unless named) and 12 T4 lunar stones. */
 function save(downgrade: Partial<Record<'ankh' | 'necklace' | 'totem' | 'cube', [number, number]>> = {}) {
@@ -44,6 +63,18 @@ describe('earningsShift', () => {
     noStones.stones.lunar[4] = 0;
     noStones.stones.shell[4] = 0;
     expect(earningsShift(noStones, table.header)).toBeCloseTo(42.36, 1);
+  });
+});
+
+describe('saveTableRow', () => {
+  it("reads a save against the maxed set every Table Builder table is built on", () => {
+    expect(maxedCteBonus()).toBe(table.header.cteBonus);
+    const maxed = saveTableRow(saveBackup())!;
+    expect(maxed.shift).toBe(0);
+    expect(maxed.row).toBe(maxed.te);
+    const weaker = saveTableRow(saveBackup([3, AfxRarity.LEGENDARY]))!;
+    expect(weaker.shift).toBeCloseTo(2.34, 2);
+    expect(weaker.row).toBe(Math.floor(weaker.te - weaker.shift));
   });
 });
 

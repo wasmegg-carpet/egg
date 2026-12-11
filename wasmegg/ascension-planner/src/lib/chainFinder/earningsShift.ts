@@ -19,6 +19,10 @@ import type { TableHeader } from './table';
 import { getArtifact } from '@/lib/artifacts';
 import type { EquippedArtifact } from '@/lib/artifacts/types';
 import { deliveryCore, deliveryCoreKey } from './tableCatalog';
+import { maxedLoadoutInputs } from '@/buildTable/maxedAccount';
+import { parseVirtueProgress } from '@/lib/backupVirtue';
+import { countTEThresholdsPassed } from '@/lib/truthEggs';
+import { EGG_ORDER } from './precomputedLeg';
 
 /** The earnings set's slots in Chain Finder, one family each, in this order. */
 export const CHAIN_FINDER_EARNINGS_FAMILIES = ['tungsten-ankh', 'demeters-necklace', 'lunar-totem', 'puzzle-cube'];
@@ -78,4 +82,33 @@ export function earningsShift(inputs: AutoLoadoutInputs | null, header: Pick<Tab
 export function deliveryMatchesTable(inputs: AutoLoadoutInputs, header: Pick<TableHeader, 'delivery'>): boolean {
   if (!header.delivery || inputs.delivery.mode !== 'fixed') return true;
   return deliveryCoreKey(inputs.delivery.artifactIds) === deliveryCoreKey(header.delivery);
+}
+
+/** Where a save lands in a table: the TE it would prestige with, how far its earnings artifacts are
+ *  below the maxed set every table is built on, and the row Chain Finder reads for it (`rowFor`). */
+export interface SaveTableRow {
+  te: number;
+  shift: number;
+  row: number;
+}
+
+/**
+ * The table row a save starts on, for the Table Builder to say how low a table must reach: its TE
+ * read down by its earnings artifacts' shortfall from the maxed set. Null when the save can't be read.
+ */
+export function saveTableRow(backup: ei.IBackup): SaveTableRow | null {
+  try {
+    const { eggsDelivered } = parseVirtueProgress(backup);
+    const te = EGG_ORDER.reduce((n, e) => n + countTEThresholdsPassed(eggsDelivered[e] || 0), 0);
+    const shift = earningsShift(chainFinderLoadoutFromBackup(backup), { cteBonus: maxedCteBonus() });
+    return { te, shift, row: Math.floor(te - shift) };
+  } catch {
+    return null;
+  }
+}
+
+let maxedCte: number | undefined;
+/** The `cteBonus` every Table Builder table's header has: the maxed earnings set's Clothed TE. */
+export function maxedCteBonus(): number {
+  return (maxedCte ??= Number(earningsCTE(maxedLoadoutInputs()).toFixed(2)));
 }

@@ -31,6 +31,8 @@ import { extendProblems, readTableFile, tesToBuild, type BaseTable } from '@/lib
 import { deliveryOptions, TABLE_BUILDER_DELIVERY_FAMILIES } from '@/lib/tableBuilder/deliveryArtifacts';
 import type { TableHeader } from '@/lib/chainFinder/table';
 import { USEFUL_STOP_MAX } from '@/lib/chainFinder/routeFinder';
+import { saveTableRow } from '@/lib/chainFinder/earningsShift';
+import { useInitialStateStore } from '@/stores/initialState';
 
 /** The start TEs a table covers by default: the CLI's with `--to 489` (490 is the last target, not a start). */
 export const TABLE_BUILDER_TE_FROM = 120;
@@ -172,6 +174,13 @@ export const useTableBuilderStore = defineStore('tableBuilder', () => {
   /** The lowest and highest start TEs, or the defaults while the inputs aren't valid. */
   const lowestTE = computed(() => (rangeValid.value ? minTE.value : TABLE_BUILDER_TE_FROM));
   const highestTE = computed(() => (rangeValid.value ? maxTE.value : TABLE_BUILDER_DEFAULT_TOP));
+
+  /** Where the loaded save starts in a table (earningsShift.ts `saveTableRow`): tables are built on
+   *  maxed earnings artifacts, so weaker ones start lower than the save's TE. Null without a save. */
+  const initialState = useInitialStateStore();
+  const saveRow = computed(() =>
+    initialState.hasData && initialState.rawBackup ? saveTableRow(initialState.rawBackup) : null
+  );
 
   /** The start TEs a build would simulate now, and the base range it keeps (null: none). */
   const plan = computed(() => {
@@ -317,6 +326,7 @@ export const useTableBuilderStore = defineStore('tableBuilder', () => {
     base,
     baseProblems,
     plan,
+    saveRow,
     preparing,
     availability,
     downloading,

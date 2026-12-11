@@ -42,6 +42,29 @@
       </label>
     </div>
 
+    <p v-if="saveRow && saveRow.te >= TABLE_BUILDER_MIN_TE" :class="saveCovered ? 'text-slate-500' : 'text-amber-800'">
+      <template v-if="saveRow.row < saveRow.te">
+        Your save is at {{ saveRow.te }} TE. Tables are built on maxed earnings artifacts, and yours earn
+        {{ saveRow.shift.toFixed(2) }} TE less, so Chain Finder reads you from start TE <strong>{{ saveRow.row }}</strong>.
+      </template>
+      <template v-else>Your save is at {{ saveRow.te }} TE, with maxed earnings artifacts.</template>
+      <template v-if="saveCovered"> This table covers it.</template>
+      <template v-else-if="saveRow.row < TABLE_BUILDER_MIN_TE">
+        That's below the lowest start TE a table can have, so build from {{ TABLE_BUILDER_MIN_TE }}.
+      </template>
+      <template v-else>
+        Set the lowest start TE to {{ saveRow.row }} or below to search from it.
+        <button
+          type="button"
+          class="ml-1 font-bold text-emerald-700 hover:underline"
+          @click="store.minTE = saveRow.row"
+        >
+          Use {{ saveRow.row }}
+        </button>
+      </template>
+      Changing artifacts in Chain Finder's Artifacts &amp; stones moves this row.
+    </p>
+
     <p v-if="!store.rangeValid" class="text-red-600">
       Start TEs must be whole numbers from {{ TABLE_BUILDER_MIN_TE }} to {{ TABLE_BUILDER_TE_TO }}, lowest no higher than
       highest.
@@ -97,6 +120,14 @@ function pick(e: Event) {
   // Picking the same file again (after Remove) should still fire.
   input.value = '';
 }
+
+const saveRow = computed(() => store.saveRow);
+/** Whether the finished table (what's built, and any kept table) reaches down to the save's row. */
+const saveCovered = computed(() => {
+  const r = saveRow.value;
+  if (!r || !store.rangeValid) return false;
+  return Math.min(store.lowestTE, store.plan.keep?.from ?? Infinity) <= r.row;
+});
 
 /** e.g. "Keeps start TE 200–350 and builds 190–199 and 351–400 (60 start TEs)." */
 const planText = computed(() => {

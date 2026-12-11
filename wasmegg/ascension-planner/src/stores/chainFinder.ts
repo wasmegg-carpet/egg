@@ -61,6 +61,7 @@ import {
   type AutoLoadoutInputs,
 } from '@/auto/loadout';
 import { maxedLoadoutInputs } from '@/buildTable/maxedAccount';
+import { TABLE_BUILDER_MIN_TE } from '@/stores/tableBuilder';
 import { parseVirtueProgress } from '@/lib/backupVirtue';
 import { fetchPlayerBackup } from 'lib/planners/modes/fetchBackup';
 import { resolveFetchablePlayerId } from '@/lib/modes/utils';
@@ -670,12 +671,15 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     const canContinue = fromSave.value && !!current.value;
     const row = rowFor(te);
     if (!Number.isInteger(te) || (!canContinue && (row < h.from || row > h.to)))
-      return (
-        (row === te
-          ? `The table covers start TEs ${h.from}–${h.to}; you start at ${te}.`
-          : `The table covers start TEs ${h.from}–${h.to}; you start at ${te}, which your earnings artifacts search as ${row}.`) +
-        ' Extend it to cover that in the Table Builder.'
-      );
+      return row === te
+        ? `The table covers start TEs ${h.from}–${h.to}; you start at ${te}. Extend it to cover that in the Table Builder.`
+        : `The table covers start TEs ${h.from}–${h.to}. You start at ${te}, but tables are built on maxed earnings ` +
+            `artifacts and yours earn ${earningsShift.value.toFixed(2)} TE less, so Chain Finder reads your ${te} as ` +
+            `row ${row}. ` +
+            (row < TABLE_BUILDER_MIN_TE
+              ? `Tables start no lower than ${TABLE_BUILDER_MIN_TE}, so a fresh prestige can't be searched from here ` +
+                `with these artifacts${current.value ? ': start Right now to continue your current ascension instead' : ''}.`
+              : `In the Table Builder, set the lowest start TE to ${row} or below and extend this table.`);
     if (mode.value === 'te' && !(Number.isInteger(targetTE.value) && targetTE.value > te && targetTE.value <= MAX_TE))
       return `Pick a target TE above ${te}, up to ${MAX_TE}.`;
     if (mode.value === 'date' && !(deadline.value > startAt(Date.now() / 1000)))
