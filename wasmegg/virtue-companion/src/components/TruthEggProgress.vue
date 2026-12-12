@@ -239,6 +239,7 @@ import {
   formatDuration,
 } from '@/lib';
 import TruthEggProgressBar from '@/components/TruthEggProgressBar.vue';
+import { intlLocale } from '@/lib/locale';
 import BaseInfo from 'ui/components/BaseInfo.vue';
 import dayjs from 'dayjs';
 
@@ -485,7 +486,7 @@ export default defineComponent({
         const currentYear = dayjs().year();
         return `after ${currentYear + 100}`;
       }
-      const formatter = new Intl.DateTimeFormat(undefined, {
+      const formatter = new Intl.DateTimeFormat(intlLocale, {
         year: 'numeric',
         month: '2-digit',
         day: '2-digit',

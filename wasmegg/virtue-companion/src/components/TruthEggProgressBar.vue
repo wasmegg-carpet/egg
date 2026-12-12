@@ -59,6 +59,7 @@ import {
   virtueEggs,
 } from '@/lib';
 import BaseIcon from 'ui/components/BaseIcon.vue';
+import { intlLocale } from '@/lib/locale';
 
 function percentage(x: number, y: number, decimals = 3): string {
   return `${trimTrailingZeros((Math.min(x / y, 1) * 100).toFixed(decimals))}%`;
@@ -182,7 +183,7 @@ export default defineComponent({
     const targetDateTimes = computed(() => {
       const SECONDS_IN_100_YEARS = 100 * 365.25 * 24 * 60 * 60;
       const currentYear = dayjs().year();
-      const formatter = new Intl.DateTimeFormat(undefined, {
+      const formatter = new Intl.DateTimeFormat(intlLocale, {
         year: 'numeric',
         month: '2-digit',
         day: '2-digit',
