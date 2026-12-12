@@ -30211,5 +30211,23 @@
     "startTimestamp": 1797008400,
     "type": "vehicle-sale",
     "ultra": true
+  },
+  {
+    "endTimestamp": 1797181200,
+    "id": "event-12-12",
+    "message": "DOUBLE PRESTIGE!!",
+    "multiplier": 2,
+    "startTimestamp": 1797094800,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797267600,
+    "id": "event-12-12-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1797094800,
+    "type": "piggy-boost",
+    "ultra": false
   }
 ]
