@@ -549,7 +549,7 @@ export default defineComponent({
     const targetTETotal = computed(() =>
       perEggTargetTE.value ? targetTEs.value.reduce((sum, value) => sum + value, 0) : targetTE.value * 5
     );
-    const showThresholdSpoilers = ref(getLocalStorage(THRESHOLD_SPOILERS_LOCALSTORAGE_KEY) === 'true'); // Default to false
+    const showThresholdSpoilers = ref(getLocalStorage(THRESHOLD_SPOILERS_LOCALSTORAGE_KEY) !== 'false'); // Default to true
     const showHabVehicleIcons = ref(getLocalStorage(SHOW_HAB_VEHICLE_ICONS_KEY) !== 'false'); // Default to true
 
     // eslint-disable-next-line vue/no-watch-after-await
