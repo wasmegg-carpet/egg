@@ -413,7 +413,13 @@ export default defineComponent({
     const truthEggsPending = computed(() => {
       return truthEggs.value.map((earned, index) => pendingTruthEggs(eovDelivered.value[index], earned) || 0);
     });
-    const totalTruthEggsPending = computed(() => truthEggsPending.value.reduce((a, b) => a + b, 0));
+    // Include the projected (offline) eggs laid on the active farm since the last sync.
+    const totalTruthEggsPending = computed(() =>
+      truthEggs.value.reduce((sum, earned, index) => {
+        const delivered = index === egg - 50 ? activeEOVDeliveredAdjusted.value.offline : eovDelivered.value[index];
+        return sum + (pendingTruthEggs(delivered, earned) || 0);
+      }, 0)
+    );
     const activeEOVDelivered = eovDelivered.value[egg - 50];
 
     // Determine which truth egg thresholds have been discovered (reached by any virtue egg)
