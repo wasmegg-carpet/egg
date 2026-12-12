@@ -1,6 +1,17 @@
 <template>
-  <div class="h-8 relative">
-    <tippy tag="div" class="h-3 relative top-2.5 rounded-full overflow-hidden" :theme="'light'" :interactive="true">
+  <tippy
+    tag="div"
+    class="h-8 relative"
+    :theme="'light'"
+    :interactive="true"
+    v-bind="{
+      content: tooltipContent,
+      allowHTML: true,
+      maxWidth: 'none',
+      trigger: hasTooltipContent ? 'mouseenter focus click' : 'manual',
+    }"
+  >
+    <div class="h-3 relative top-2.5 rounded-full overflow-hidden">
       <div class="w-full h-full bg-gray-200 absolute"></div>
       <div
         v-if="eggsLaidOfflineAdjusted !== 0"
@@ -13,107 +24,17 @@
         :style="{ width: computePercentage(eggsLaidOnlineAdjusted) }"
       ></div>
       <div class="h-full bg-green-500 absolute rounded-full" :style="{ width: computePercentage(eggsLaid) }"></div>
-
-      <template #content>
-        confirmed: {{ formatEIValue(eggsLaid) }},<br />
-        <template
-          v-if="eggsLaidOnlineAdjusted && eggsLaidOnlineAdjusted > eggsLaid && eggsLaid < nextTruthEggTargets.offline"
-        >
-          current estimate (using online ihr): {{ formatEIValue(eggsLaidOnlineAdjusted) }},<br />
-        </template>
-        <template
-          v-if="eggsLaidOnlineAdjusted && eggsLaidOnlineAdjusted > eggsLaid && eggsLaid < nextTruthEggTargets.offline"
-        >
-          current estimate (using offline ihr): {{ formatEIValue(eggsLaidOfflineAdjusted) }},<br />
-        </template>
-        <template v-if="showSpoilers">
-          final target: {{ formatEIValue(nextTruthEggTargets.offline, { trim: true }) }}</template
-        >
-        <template v-else> final target: ???</template>
-      </template>
-    </tippy>
-    <div>
-      <tippy
-        tag="div"
-        class="h-8 w-8 absolute top-0 transform -translate-x-1/2"
-        :style="{ left: computePercentage(eggsLaidOfflineAdjusted) }"
-        :theme="'light'"
-        :interactive="true"
-      >
-        <base-icon :icon-rel-path="eggIconPath(egg)" :size="64" class="block h-8 w-8" />
-        <template #content>
-          <p class="mb-1">
-            {{ eggName(egg) }}
-            <base-icon
-              :icon-rel-path="eggIconPath(egg)"
-              :size="64"
-              class="ml-px inline-block h-4 w-4 align-middle relative -top-px"
-            />
-            <span class="font-medium">{{ fmtApprox(eggsLaidOfflineAdjusted) }}</span>
-          </p>
-          <template v-if="showThresholdSpoilers && onVirtue">
-            <br />Next {{ timeToThresholds.length }} Truth Eggs Expected In:
-            <div class="grid grid-cols-[auto_auto_auto_1fr] gap-x-4">
-              <div class="font-semibold text-xs">TE</div>
-              <div class="font-semibold text-xs">Target</div>
-              <div class="font-semibold text-xs">Duration</div>
-              <div class="font-semibold text-xs">Target Date</div>
-              <template v-for="(timeToTarget, index) in timeToThresholds" :key="index">
-                <div class="text-xs">{{ index + 1 + te }}</div>
-                <div class="text-xs">{{ fmtApprox(TE_BREAKPOINTS[index + te]) }}</div>
-                <div class="text-xs">{{ formatDuration(timeToTarget) }}</div>
-                <div class="text-xs font-mono">{{ targetDateTimes[index] }}</div>
-              </template>
-            </div>
-            <div class="text-xs mt-2">Assuming offline IHR</div>
-          </template>
-        </template>
-      </tippy>
-      <tippy
-        tag="div"
-        class="h-8 w-8 absolute top-0 transform -translate-x-1/2"
-        :style="{ left: '100%' }"
-        :theme="'light'"
-        :interactive="true"
-      >
-        <base-icon icon-rel-path="egginc/egg_truth.png" :size="64" class="block h-8 w-8" />
-        <template #content>
-          <p class="mb-1">
-            Truth Egg
-            <base-icon
-              icon-rel-path="egginc/egg_truth.png"
-              :size="64"
-              class="ml-px inline-block h-4 w-4 align-middle relative -top-px"
-            />
-            <template v-if="showSpoilers">
-              <span class="font-medium">{{ fmtApprox(nextTruthEggTargets.offline) }}</span>
-            </template>
-            <template v-else>
-              <span class="font-medium">???</span>
-            </template>
-          </p>
-          <template v-if="showThresholdSpoilers && onVirtue">
-            <br />Next {{ timeToThresholds.length }} Truth Eggs Expected In:
-            <div class="grid grid-cols-[auto_auto_auto_1fr] gap-x-4">
-              <div class="font-semibold text-xs">TE</div>
-              <div class="font-semibold text-xs">Target</div>
-              <div class="font-semibold text-xs">Duration</div>
-              <div class="font-semibold text-xs">Target Date</div>
-              <template v-for="(timeToTarget, index) in timeToThresholds" :key="index">
-                <template v-if="showThresholdSpoilers || shouldShowThresholdAtIndex(index)">
-                  <div class="text-xs">{{ index + 1 + te }}</div>
-                  <div class="text-xs">{{ fmtApprox(TE_BREAKPOINTS[index + te]) }}</div>
-                  <div class="text-xs">{{ formatDuration(timeToTarget) }}</div>
-                  <div class="text-xs font-mono">{{ targetDateTimes[index] }}</div>
-                </template>
-              </template>
-            </div>
-            <div class="text-xs mt-2">Assuming offline IHR</div>
-          </template>
-        </template>
-      </tippy>
     </div>
-  </div>
+    <div
+      class="h-8 w-8 absolute top-0 transform -translate-x-1/2"
+      :style="{ left: computePercentage(eggsLaidOfflineAdjusted) }"
+    >
+      <base-icon :icon-rel-path="eggIconPath(egg)" :size="64" class="block h-8 w-8" />
+    </div>
+    <div class="h-8 w-8 absolute top-0 transform -translate-x-1/2" :style="{ left: '100%' }">
+      <base-icon icon-rel-path="egginc/egg_truth.png" :size="64" class="block h-8 w-8" />
+    </div>
+  </tippy>
 </template>
 
 <script lang="ts">
@@ -261,12 +182,64 @@ export default defineComponent({
     const targetDateTimes = computed(() => {
       const SECONDS_IN_100_YEARS = 100 * 365.25 * 24 * 60 * 60;
       const currentYear = dayjs().year();
+      const formatter = new Intl.DateTimeFormat(undefined, {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
       return timeToThresholds.value.map(timeToTarget => {
         if (timeToTarget > SECONDS_IN_100_YEARS) {
           return `After ${currentYear + 100}`;
         }
-        return dayjs().add(timeToTarget, 'seconds').format('YYYY-MM-DD HH:mm:ss');
+        return formatter.format(dayjs().add(timeToTarget, 'seconds').toDate());
       });
+    });
+
+    // Table durations drop the minutes once the duration is over a day.
+    const formatTableDuration = (seconds: number) => {
+      const formatted = formatDuration(seconds, seconds > 86400);
+      return seconds > 86400 ? formatted.replace(/\d+m$/, '') : formatted;
+    };
+
+    // Shared content for the bar and both icons' popups.
+    const hasTooltipContent = computed(() => props.showThresholdSpoilers && onVirtue.value);
+
+    const tooltipContent = computed(() => {
+      if (!hasTooltipContent.value) {
+        return '';
+      }
+
+      const targetRowIndex = targetTE.value - te.value - 1;
+      const rows = timeToThresholds.value
+        .map((timeToTarget, index) => {
+          const perTe = index === 0 ? timeToTarget : timeToTarget - timeToThresholds.value[index - 1];
+          const rowClass = index === targetRowIndex ? 'text-xs font-semibold text-[#56b4e9]' : 'text-xs';
+          return (
+            `<div class="${rowClass}">${index + 1 + te.value}</div>` +
+            `<div class="${rowClass}">${fmtApprox(TE_BREAKPOINTS[index + te.value])}</div>` +
+            `<div class="${rowClass}">${formatTableDuration(timeToTarget)}</div>` +
+            `<div class="${rowClass}">${formatTableDuration(perTe)}</div>` +
+            `<div class="${rowClass} font-mono">${targetDateTimes.value[index]}</div>`
+          );
+        })
+        .join('');
+
+      return (
+        `<div class="text-left">Next ${timeToThresholds.value.length} Truth Eggs Expected In:` +
+        `<div class="grid grid-cols-[auto_auto_auto_auto_1fr] gap-x-2">` +
+        `<div class="font-semibold text-xs">TE</div>` +
+        `<div class="font-semibold text-xs">Target</div>` +
+        `<div class="font-semibold text-xs">Duration</div>` +
+        `<div class="font-semibold text-xs">Per TE</div>` +
+        `<div class="font-semibold text-xs">Target Date</div>` +
+        rows +
+        `</div>` +
+        `<div class="text-xs mt-2">Assuming offline IHR</div>` +
+        `</div>`
+      );
     });
 
     // Watch for time to target update and emit
@@ -302,6 +275,8 @@ export default defineComponent({
       onVirtue,
       time,
       timeToThresholds,
+      tooltipContent,
+      hasTooltipContent,
       nextTruthEggTargets,
       targetDateTimes,
       TE_BREAKPOINTS,

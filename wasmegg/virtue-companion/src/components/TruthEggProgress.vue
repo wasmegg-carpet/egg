@@ -1,15 +1,27 @@
 <template>
   <div>
     <div class="flex items-center space-x-2 mb-4">
-      <label class="text-sm font-medium">Target TE:</label>
-      <input
-        :value="targetTE"
-        type="number"
-        min="1"
-        max="98"
-        class="w-20 px-2 py-1 border border-gray-300 rounded text-sm"
-        @input="$emit('update:targetTE', parseFloat(($event.target as HTMLInputElement).value))"
-      />
+      <template v-if="!perEggTargetMode">
+        <label class="text-sm font-medium">Target TE:</label>
+        <input
+          :value="displayGlobalTargetTE"
+          type="number"
+          min="1"
+          max="98"
+          class="w-20 px-2 py-1 border border-gray-300 rounded text-sm"
+          @input="updateGlobalTargetTE"
+        />
+      </template>
+
+      <div class="flex items-center">
+        <input
+          id="per-egg-target-te"
+          v-model="perEggTargetMode"
+          type="checkbox"
+          class="h-4 w-4 text-green-600 border-gray-300 rounded focus:outline-none focus:ring-0 focus:ring-offset-0"
+        />
+        <label for="per-egg-target-te" class="ml-2 text-sm text-gray-600">Target per egg</label>
+      </div>
 
       <div class="flex items-center ml-4">
         <input
@@ -36,7 +48,21 @@
       <div class="flex items-start space-x-2 p-2 bg-gray-50 rounded-lg mb-2">
         <img :src="iconURL(eggIconPath(egg), 64)" class="h-6 w-6" />
         <div class="flex-1">
-          <div class="font-medium">{{ eggName(egg) }} ({{ virtuePurpose(egg) }})</div>
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-medium">{{ eggName(egg) }} ({{ virtuePurpose(egg) }})</div>
+            <label v-if="perEggTargetTE" class="flex items-center space-x-1 text-sm text-gray-600 shrink-0">
+              <span>Target TE</span>
+              <input
+                :value="displayTargetTE(egg - 50)"
+                type="number"
+                min="1"
+                max="98"
+                class="w-12 px-1 py-1.5 border border-gray-300 rounded text-sm"
+                @input="updateTargetTE(egg - 50, $event)"
+                @blur="commitTargetTE(egg - 50)"
+              />
+            </label>
+          </div>
           <div class="text-sm text-gray-600">
             <div>
               {{ truthEggs[egg - 50] }}
@@ -52,7 +78,7 @@
             </div>
             <div class="mr-5">
               <truth-egg-progress-bar
-                :target-t-e="targetTE"
+                :target-t-e="targetTEForEgg(egg)"
                 :te="truthEggs[egg - 50] + truthEggsPendingAdjusted.offline"
                 :eggs-laid="activeEOVDelivered"
                 :eggs-laid-offline-adjusted="activeEOVDeliveredAdjusted.offline"
@@ -91,7 +117,21 @@
       >
         <img :src="iconURL(eggIconPath(vegg), 64)" class="h-6 w-6" />
         <div class="flex-1">
-          <div class="font-medium">{{ eggName(vegg) }} ({{ virtuePurpose(vegg) }})</div>
+          <div class="flex items-center justify-between gap-2">
+            <div class="font-medium">{{ eggName(vegg) }} ({{ virtuePurpose(vegg) }})</div>
+            <label v-if="perEggTargetTE" class="flex items-center space-x-1 text-sm text-gray-600 shrink-0">
+              <span>Target TE</span>
+              <input
+                :value="displayTargetTE(vegg - 50)"
+                type="number"
+                min="1"
+                max="98"
+                class="w-12 px-1 py-1.5 border border-gray-300 rounded text-sm"
+                @input="updateTargetTE(vegg - 50, $event)"
+                @blur="commitTargetTE(vegg - 50)"
+              />
+            </label>
+          </div>
           <div class="text-sm text-gray-600">
             <div>
               {{ truthEggs[vegg - 50] }}
@@ -104,7 +144,7 @@
             </div>
             <div class="mr-5">
               <truth-egg-progress-bar
-                :target-t-e="targetTE"
+                :target-t-e="targetTEForEgg(vegg)"
                 :te="truthEggs[vegg - 50] + truthEggsPending[vegg - 50]"
                 :eggs-laid="eovDelivered[vegg - 50]"
                 :eggs-laid-offline-adjusted="eovDelivered[vegg - 50]"
@@ -145,44 +185,33 @@
           <div>{{ fmtApprox(currentTotalDelivered) }} Virtue Eggs delivered</div>
           <div class="mt-2">
             <div
-              v-tippy="{
-                content:
-                  totalTime <= 0 || !onVirtue
-                    ? undefined
-                    : showThresholdSpoilers ||
-                        targetTE <= Math.max(...truthEggs.map((earned, i) => earned + truthEggsPending[i]))
-                      ? `<div class='text-xs space-y-1 text-left'>
-                        <div>Remaining eggs needed: <span class='text-blue-300'>${fmtApprox(totalEggsToTarget)}</span></div>
-                        <div>Estimated time: <span class='text-blue-300'>${formatDuration(totalTime)}</span></div>
-                        <div>Expected completion: <span class='text-blue-300'>${totalTargetDate}</span></div>
-                      </div>`
-                      : `<div class='text-xs space-y-1 text-left'>
-                        <div>Remaining eggs needed: <span class='text-blue-300'>???</span></div>
-                        <div>Estimated time: <span class='text-blue-300'>???</span></div>
-                        <div>Expected completion: <span class='text-blue-300'>???</span></div>
-                      </div>`,
-                allowHTML: true,
-              }"
+              v-tippy="{ content: totalProgressTooltip, allowHTML: true }"
               class="h-3 relative rounded-full overflow-hidden bg-gray-200"
             >
               <div
-                class="h-full bg-green-500 absolute rounded-full transition-all duration-300"
+                v-if="totalPercentage !== 0"
+                class="ProgressBar--striped h-full absolute rounded-full transition-all duration-300"
                 :style="{ width: `${totalPercentage}%` }"
+              ></div>
+              <div
+                v-if="totalPercentageOnline !== 0"
+                class="h-full bg-green-300 absolute rounded-full transition-all duration-300"
+                :style="{ width: `${totalPercentageOnline}%` }"
+              ></div>
+              <div
+                class="h-full bg-green-500 absolute rounded-full transition-all duration-300"
+                :style="{ width: `${totalPercentageConfirmed}%` }"
               ></div>
             </div>
             <div class="text-xs text-center mt-1 text-gray-500">
-              <template
-                v-if="
-                  showThresholdSpoilers ||
-                  targetTE <= Math.max(...truthEggs.map((earned, i) => earned + truthEggsPending[i]))
-                "
-              >
-                {{ fmtApprox(totalProgress) }} / {{ fmtApprox(totalGoal) }} ({{ totalPercentage.toFixed(2) }}%) towards
-                {{ targetTE }} <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-3 w-3" /> on all virtue
-                eggs
+              <template v-if="targetThresholdsKnown">
+                {{ fmtApprox(displayedTotalProgress) }} / {{ fmtApprox(displayedTotalGoal) }} ({{
+                  totalPercentage.toFixed(2)
+                }}%) towards {{ targetsSummary }}
+                <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-3 w-3" /> on all virtue eggs
               </template>
               <template v-else>
-                {{ fmtApprox(currentTotalDelivered) }} eggs delivered towards {{ targetTE }}
+                {{ fmtApprox(currentTotalDelivered) }} eggs delivered towards {{ targetsSummary }}
                 <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-3 w-3" /> on all virtue eggs
               </template>
             </div>
@@ -218,6 +247,8 @@ export default defineComponent({
   components: { TruthEggProgressBar, BaseInfo },
   props: {
     targetTE: { type: Number, required: true },
+    perEggTargetTE: { type: Boolean, default: false },
+    targetTEs: { type: Array as PropType<number[]>, default: () => [] },
     showThresholdSpoilers: { type: Boolean, required: true },
     egg: { type: Number, required: true },
     backup: { type: Object as PropType<ei.IBackup>, required: true },
@@ -233,8 +264,8 @@ export default defineComponent({
     totaleovDelivered: { type: Number, required: true },
     discoveredThresholds: { type: Array as PropType<number[]>, required: true },
   },
-  emits: ['update:targetTE'],
-  setup(props) {
+  emits: ['update:targetTE', 'update:perEggTargetTE', 'update:targetTEs'],
+  setup(props, { emit }) {
     const {
       backup,
       targetTE,
@@ -242,8 +273,90 @@ export default defineComponent({
       egg,
       activeEOVDeliveredAdjusted,
       eovDelivered,
+      truthEggs,
+      truthEggsPending,
       discoveredThresholds,
     } = toRefs(props);
+
+    // Typed text is tracked locally so clearing a field isn't overwritten when this
+    // component re-renders (the parent refreshes every 200ms).
+    const globalTargetTEInput = ref<string | null>(null);
+    const targetTEInputs = ref<(string | undefined)[]>([]);
+
+    watch(
+      () => props.targetTE,
+      () => {
+        globalTargetTEInput.value = null;
+      }
+    );
+
+    watch(
+      () => props.targetTEs,
+      () => {
+        targetTEInputs.value = [];
+      }
+    );
+
+    const displayGlobalTargetTE = computed(() => globalTargetTEInput.value ?? `${props.targetTE}`);
+    const displayTargetTE = (index: number) => targetTEInputs.value[index] ?? `${props.targetTEs[index]}`;
+
+    const updateGlobalTargetTE = (event: Event) => {
+      const raw = (event.target as HTMLInputElement).value;
+      globalTargetTEInput.value = raw;
+      const value = parseFloat(raw);
+      if (isFinite(value)) {
+        emit('update:targetTE', value);
+      }
+    };
+
+    const perEggTargetMode = computed({
+      get: () => props.perEggTargetTE,
+      set: (value: boolean) => emit('update:perEggTargetTE', value),
+    });
+
+    // A target can't be below the truth eggs already earned (plus pending) on that egg.
+    const attainedTEs = computed(() =>
+      virtueEggs.map((_, index) => (truthEggs.value[index] || 0) + (truthEggsPending.value[index] || 0))
+    );
+    const minimumTargetTE = (index: number) => Math.min(98, Math.max(1, attainedTEs.value[index] || 0));
+
+    const updateTargetTE = (index: number, event: Event) => {
+      const raw = (event.target as HTMLInputElement).value;
+      targetTEInputs.value[index] = raw;
+      const value = parseInt(raw, 10);
+      if (!isFinite(value)) {
+        return;
+      }
+      const updated = [...props.targetTEs];
+      updated[index] = Math.min(98, Math.max(1, value));
+      emit('update:targetTEs', updated);
+    };
+
+    // On blur, raise the stored target to the earned + pending level if it's below it.
+    const commitTargetTE = (index: number) => {
+      targetTEInputs.value[index] = undefined;
+      const minimum = minimumTargetTE(index);
+      const current = Math.min(98, Math.max(1, Math.round(Number(props.targetTEs[index])) || 1));
+      if (current < minimum) {
+        const updated = [...props.targetTEs];
+        updated[index] = minimum;
+        emit('update:targetTEs', updated);
+      }
+    };
+
+    // Target TE of each virtue egg, indexed by eovEarned/eggsDelivered index (egg - 50).
+    const targetTEsForEggs = computed(() =>
+      virtueEggs.map((_, index) => {
+        const target = Math.max(
+          Number(props.perEggTargetTE ? props.targetTEs[index] : targetTE.value),
+          minimumTargetTE(index)
+        );
+        const clamped = Math.min(98, Math.max(1, target));
+        return isFinite(clamped) ? clamped : 1;
+      })
+    );
+
+    const targetTEForEgg = (virtueEgg: number) => targetTEsForEggs.value[virtueEgg - 50] ?? targetTE.value;
 
     const RELATIVE_PROGRESS_KEY = 'showRelativeProgress';
     const showRelativeProgress = ref(getLocalStorage(RELATIVE_PROGRESS_KEY) !== 'false');
@@ -258,50 +371,97 @@ export default defineComponent({
       return showThresholdSpoilers.value || discoveredThresholds.value.includes(threshold);
     };
 
-    const targetThreshold = computed(() => {
-      return TE_BREAKPOINTS[targetTE.value - 1] || Infinity;
+    const targetThresholds = computed(() =>
+      targetTEsForEggs.value.map(target => TE_BREAKPOINTS[target - 1] || Infinity)
+    );
+
+    const maxTargetTE = computed(() => Math.max(...targetTEsForEggs.value));
+
+    const targetThresholdsKnown = computed(() => {
+      const maxAchievableTE = Math.max(...truthEggs.value.map((earned, i) => earned + truthEggsPending.value[i]));
+      return showThresholdSpoilers.value || maxTargetTE.value <= maxAchievableTE;
     });
 
-    const totalProgress = computed(() => {
-      const threshold = targetThreshold.value;
-      if (!isFinite(threshold)) {
-        return 0;
-      }
+    const targetsSummary = computed(() => (props.perEggTargetTE ? 'per-egg targets' : `${targetTE.value}`));
 
+    // Eggs delivered across all virtue eggs. The active egg uses its projected eggs laid
+    // (based on online or offline IHR) instead of the confirmed value.
+    const totalDelivered = (estimate: 'confirmed' | 'online' | 'offline', capAtTarget: boolean) => {
       let sum = 0;
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < virtueEggs.length; i++) {
+        const threshold = targetThresholds.value[i];
+        if (capAtTarget && !isFinite(threshold)) {
+          continue;
+        }
+
         let amount = eovDelivered.value[i];
         if (egg.value >= 50 && i === egg.value - 50) {
-          amount = activeEOVDeliveredAdjusted.value.offline;
+          amount =
+            estimate === 'offline'
+              ? activeEOVDeliveredAdjusted.value.offline
+              : estimate === 'online'
+                ? activeEOVDeliveredAdjusted.value.online
+                : props.activeEOVDelivered;
         }
-        sum += Math.min(amount, threshold);
+        sum += capAtTarget ? Math.min(amount, threshold) : amount;
       }
       return sum;
-    });
+    };
 
-    const totalGoal = computed(() => {
-      const threshold = targetThreshold.value;
-      return isFinite(threshold) ? threshold * 5 : 0;
-    });
+    const totalProgress = computed(() => totalDelivered('offline', true));
+    const totalProgressOnline = computed(() => totalDelivered('online', true));
+    const totalProgressConfirmed = computed(() => totalDelivered('confirmed', true));
 
-    const totalPercentage = computed(() => {
-      if (totalGoal.value === 0) {
+    const totalGoal = computed(() =>
+      targetThresholds.value.reduce((sum, threshold) => sum + (isFinite(threshold) ? threshold : 0), 0)
+    );
+
+    // Relative progress starts at the eggs delivered corresponding to the truth eggs already earned,
+    // without going past each egg's target (targets can be at or below what's already earned).
+    const totalRangeStart = computed(() => {
+      if (!showRelativeProgress.value) {
         return 0;
       }
-      return Math.min(100, (totalProgress.value / totalGoal.value) * 100);
+      let start = 0;
+      for (let i = 0; i < virtueEggs.length; i++) {
+        const threshold = targetThresholds.value[i];
+        if (!isFinite(threshold)) {
+          continue;
+        }
+        const earned = truthEggs.value[i] || 0;
+        const earnedThreshold = earned > 0 ? TE_BREAKPOINTS[earned - 1] || 0 : 0;
+        start += Math.min(earnedThreshold, threshold);
+      }
+      return start;
     });
 
-    const currentTotalDelivered = computed(() => {
-      let sum = 0;
-      for (let i = 0; i < 5; i++) {
-        let amount = eovDelivered.value[i];
-        if (egg.value >= 50 && i === egg.value - 50) {
-          amount = activeEOVDeliveredAdjusted.value.offline;
-        }
-        sum += amount;
+    const totalRelativeProgress = computed(() => Math.max(0, totalProgress.value - totalRangeStart.value));
+    const totalRelativeGoal = computed(() => Math.max(0, totalGoal.value - totalRangeStart.value));
+    // Fall back to the absolute totals when relative mode has nothing left to show:
+    // either every target is met, or the relative range is empty.
+    const allTargetsMet = computed(() => totalGoal.value > 0 && totalProgress.value >= totalGoal.value);
+    const useRelativeRange = computed(
+      () => showRelativeProgress.value && totalRelativeGoal.value > 0 && !allTargetsMet.value
+    );
+    const displayedTotalProgress = computed(() =>
+      useRelativeRange.value ? totalRelativeProgress.value : totalProgress.value
+    );
+    const displayedTotalGoal = computed(() => (useRelativeRange.value ? totalRelativeGoal.value : totalGoal.value));
+
+    const percentageOfGoal = (value: number) => {
+      const start = totalRangeStart.value;
+      const end = totalGoal.value;
+      if (end <= start) {
+        return value >= end ? 100 : 0;
       }
-      return sum;
-    });
+      return Math.min(Math.max(((value - start) / (end - start)) * 100, 0), 100);
+    };
+
+    const totalPercentage = computed(() => percentageOfGoal(totalProgress.value));
+    const totalPercentageOnline = computed(() => percentageOfGoal(totalProgressOnline.value));
+    const totalPercentageConfirmed = computed(() => percentageOfGoal(totalProgressConfirmed.value));
+
+    const currentTotalDelivered = computed(() => totalDelivered('offline', false));
 
     const timeEstimates = reactive(new Map<number, number>());
     const handleTimeUpdate = ({ egg, time }: { egg: number; time: number }) => {
@@ -325,16 +485,25 @@ export default defineComponent({
         const currentYear = dayjs().year();
         return `after ${currentYear + 100}`;
       }
-      return dayjs().add(totalTime.value, 'seconds').format('YYYY-MM-DD HH:mm:ss');
+      const formatter = new Intl.DateTimeFormat(undefined, {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      return formatter.format(dayjs().add(totalTime.value, 'seconds').toDate());
     });
 
     const totalEggsToTarget = computed(() => {
-      const threshold = targetThreshold.value;
-      if (!isFinite(threshold)) {
-        return 0;
-      }
       let sum = 0;
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < virtueEggs.length; i++) {
+        const threshold = targetThresholds.value[i];
+        if (!isFinite(threshold)) {
+          continue;
+        }
+
         let amount = eovDelivered.value[i];
         if (egg.value >= 50 && i === egg.value - 50) {
           amount = activeEOVDeliveredAdjusted.value.offline;
@@ -343,6 +512,40 @@ export default defineComponent({
         sum += Math.max(0, threshold - amount);
       }
       return sum;
+    });
+
+    const totalProgressTooltip = computed(() => {
+      const rows: [string, string][] = [['Confirmed delivered:', fmtApprox(totalProgressConfirmed.value)]];
+      if (totalProgressOnline.value === totalProgress.value) {
+        if (totalProgress.value > totalProgressConfirmed.value) {
+          rows.push(['Current estimate:', fmtApprox(totalProgress.value)]);
+        }
+      } else {
+        if (totalProgressOnline.value > totalProgressConfirmed.value) {
+          rows.push(['Current estimate (using online ihr):', fmtApprox(totalProgressOnline.value)]);
+        }
+        if (totalProgress.value > totalProgressConfirmed.value) {
+          rows.push(['Current estimate (using offline ihr):', fmtApprox(totalProgress.value)]);
+        }
+      }
+      if (totalTime.value > 0 && onVirtue.value) {
+        if (targetThresholdsKnown.value) {
+          rows.push(
+            ['Remaining eggs needed:', fmtApprox(totalEggsToTarget.value)],
+            ['Estimated time:', formatDuration(totalTime.value)],
+            ['Expected completion:', totalTargetDate.value]
+          );
+        } else {
+          rows.push(['Remaining eggs needed:', '???'], ['Estimated time:', '???'], ['Expected completion:', '???']);
+        }
+      }
+      const cells = rows
+        .map(
+          ([label, value]) =>
+            `<div class='text-right whitespace-nowrap'>${label}</div><div class='text-left text-blue-300'>${value}</div>`
+        )
+        .join('');
+      return `<div class='text-xs grid grid-cols-[auto_auto] gap-x-2 text-left'>${cells}</div>`;
     });
 
     return {
@@ -354,9 +557,23 @@ export default defineComponent({
       nextTruthEggThreshold,
       virtueEggs,
       shouldShowThreshold,
+      perEggTargetMode,
+      updateGlobalTargetTE,
+      displayGlobalTargetTE,
+      displayTargetTE,
+      commitTargetTE,
+      targetTEForEgg,
+      updateTargetTE,
+      targetThresholdsKnown,
+      targetsSummary,
       totalProgress,
       totalGoal,
+      displayedTotalProgress,
+      displayedTotalGoal,
       totalPercentage,
+      totalPercentageOnline,
+      totalPercentageConfirmed,
+      totalProgressTooltip,
       currentTotalDelivered,
       showRelativeProgress,
       handleTimeUpdate,

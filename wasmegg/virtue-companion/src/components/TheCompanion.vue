@@ -56,6 +56,8 @@
     >
       <truth-egg-progress
         v-model:target-t-e="targetTE"
+        v-model:per-egg-target-t-e="perEggTargetTE"
+        v-model:target-t-es="targetTEs"
         :show-threshold-spoilers="showThresholdSpoilers"
         :egg="egg"
         :backup="backup"
@@ -144,7 +146,7 @@
           ref="earningsSectionRef"
           :backup="backup"
           :optimal-artifacts="cteArtiSet.artifacts"
-          :target-t-e="targetTE"
+          :target-t-e-total="targetTETotal"
           :current-population="currentPopulation"
           :total-truth-eggs-pending="totalTruthEggsPending"
         />
@@ -504,19 +506,42 @@ export default defineComponent({
     const { isVisibleSection, toggleSectionVisibility } = useSectionVisibility();
 
     const TARGET_TE_LOCALSTORAGE_KEY = 'targetTE';
+    const TARGET_TE_PER_EGG_LOCALSTORAGE_KEY = 'targetTEPerEgg';
+    const TARGET_TES_LOCALSTORAGE_KEY = 'targetTEs';
     const THRESHOLD_SPOILERS_LOCALSTORAGE_KEY = 'showThresholdSpoilers';
     const SHOW_HAB_VEHICLE_ICONS_KEY = 'showHabVehicleIcons';
 
     const truthEggsWithPending = computed(() =>
       truthEggs.value.map((earned, index) => earned + truthEggsPending.value[index])
     );
-    const defaultTargetTE = computed(() =>
-      Math.max(Math.min(...truthEggsWithPending.value) + 5, Math.max(...truthEggsWithPending.value))
-    );
+    const defaultTargetTE = computed(() => Math.max(1, Math.min(...truthEggsWithPending.value)));
 
     const savedTargetTE = ref(parseInt(getLocalStorage(TARGET_TE_LOCALSTORAGE_KEY) || '') || defaultTargetTE.value);
     const targetTE = ref(
       Math.min(98, savedTargetTE.value < defaultTargetTE.value ? defaultTargetTE.value : savedTargetTE.value)
+    );
+
+    const savedTargetTEs = (() => {
+      try {
+        const parsed = JSON.parse(getLocalStorage(TARGET_TES_LOCALSTORAGE_KEY) || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    })();
+    const perEggTargetTE = ref(getLocalStorage(TARGET_TE_PER_EGG_LOCALSTORAGE_KEY) === 'true');
+    const targetTEs = ref<number[]>(
+      virtueEggs.map((_, index) => {
+        const saved = Math.round(Number(savedTargetTEs[index]));
+        // Until the user customizes a per-egg target, start from the shared target.
+        const base = !isFinite(saved) || saved < 1 ? targetTE.value : Math.min(98, saved);
+        // Never start below the truth eggs already earned (plus pending) on that egg.
+        const minimum = (truthEggs.value[index] || 0) + (truthEggsPending.value[index] || 0);
+        return Math.max(1, Math.min(98, Math.max(base, minimum)));
+      })
+    );
+    const targetTETotal = computed(() =>
+      perEggTargetTE.value ? targetTEs.value.reduce((sum, value) => sum + value, 0) : targetTE.value * 5
     );
     const showThresholdSpoilers = ref(getLocalStorage(THRESHOLD_SPOILERS_LOCALSTORAGE_KEY) === 'true'); // Default to false
     const showHabVehicleIcons = ref(getLocalStorage(SHOW_HAB_VEHICLE_ICONS_KEY) !== 'false'); // Default to true
@@ -527,7 +552,28 @@ export default defineComponent({
       if (targetTE.value > 98) {
         targetTE.value = 98;
       }
+      // Keep the per-egg targets in step while only the shared target is in use,
+      // never dropping below each egg's earned + pending Truth Eggs.
+      if (!perEggTargetTE.value) {
+        targetTEs.value = virtueEggs.map((_, index) =>
+          Math.min(98, Math.max(1, targetTE.value, truthEggs.value[index] + truthEggsPending.value[index]))
+        );
+      }
       setLocalStorage(TARGET_TE_LOCALSTORAGE_KEY, targetTE.value.toString());
+    });
+
+    // eslint-disable-next-line vue/no-watch-after-await
+    watch(perEggTargetTE, () => {
+      setLocalStorage(TARGET_TE_PER_EGG_LOCALSTORAGE_KEY, perEggTargetTE.value.toString());
+    });
+
+    // eslint-disable-next-line vue/no-watch-after-await
+    watch(targetTEs, () => {
+      const clamped = targetTEs.value.map(value => Math.min(98, Math.max(1, Math.round(Number(value)) || 1)));
+      if (clamped.some((value, index) => value !== targetTEs.value[index])) {
+        targetTEs.value = clamped;
+      }
+      setLocalStorage(TARGET_TES_LOCALSTORAGE_KEY, JSON.stringify(targetTEs.value));
     });
 
     // eslint-disable-next-line vue/no-watch-after-await
@@ -602,6 +648,9 @@ export default defineComponent({
       totalResets,
       nextShiftSE,
       targetTE,
+      perEggTargetTE,
+      targetTEs,
+      targetTETotal,
       showThresholdSpoilers,
       showHabVehicleIcons,
 
