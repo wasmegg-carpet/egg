@@ -1,46 +1,66 @@
 <template>
   <div>
-    <div class="flex items-center space-x-2 mb-4">
-      <template v-if="!perEggTargetMode">
-        <label class="text-sm font-medium">Target TE:</label>
-        <input
-          :value="displayGlobalTargetTE"
-          type="number"
-          min="1"
-          max="98"
-          class="w-20 px-2 py-1 border border-gray-300 rounded text-sm"
-          @input="updateGlobalTargetTE"
-        />
-      </template>
+    <div class="flex flex-col gap-2 mb-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <template v-if="!perEggTargetMode">
+          <label class="text-sm font-medium">Target TE:</label>
+          <input
+            :value="displayGlobalTargetTE"
+            type="number"
+            min="1"
+            max="98"
+            class="w-20 px-2 py-1 border border-gray-300 rounded text-sm"
+            @input="updateGlobalTargetTE"
+          />
+        </template>
 
-      <div class="flex items-center">
-        <input
-          id="per-egg-target-te"
-          v-model="perEggTargetMode"
-          type="checkbox"
-          class="h-4 w-4 text-green-600 border-gray-300 rounded focus:outline-none focus:ring-0 focus:ring-offset-0"
-        />
-        <label for="per-egg-target-te" class="ml-2 text-sm text-gray-600">Target per egg</label>
+        <div class="flex flex-wrap items-center gap-x-3">
+          <span class="text-sm font-medium">Target Selection:</span>
+          <label class="flex items-center">
+            <input
+              id="target-single"
+              v-model="perEggTargetMode"
+              type="radio"
+              :value="false"
+              class="h-4 w-4 text-green-600 border-gray-300 focus:outline-none focus:ring-0 focus:ring-offset-0"
+            />
+            <span class="ml-2 text-sm text-gray-600">Single</span>
+          </label>
+          <label class="flex items-center">
+            <input
+              id="target-per-egg"
+              v-model="perEggTargetMode"
+              type="radio"
+              :value="true"
+              class="h-4 w-4 text-green-600 border-gray-300 focus:outline-none focus:ring-0 focus:ring-offset-0"
+            />
+            <span class="ml-2 text-sm text-gray-600">Per egg</span>
+          </label>
+        </div>
       </div>
 
-      <div class="flex items-center ml-4">
-        <input
-          id="show-relative-progress"
-          v-model="showRelativeProgress"
-          type="checkbox"
-          class="h-4 w-4 text-green-600 border-gray-300 rounded focus:outline-none focus:ring-0 focus:ring-offset-0"
-        />
-        <label for="show-relative-progress" class="ml-2 text-sm text-gray-600">Relative progress</label>
-        <span
-          v-tippy="{
-            content:
-              'When enabled, the progress bar shows the percentage of eggs delivered between the previous Truth Egg threshold and the next one. When disabled, it shows the percentage of the total required eggs starting from zero.',
-          }"
-          class="inline-flex items-center px-1 py-1 mt-0.5 cursor-help text-gray-400 hover:text-gray-600"
-        >
-          <base-info height="5" width="5" class="inline relative -top-px" />
-          <span class="ml-1 text-xs">What is this?</span>
-        </span>
+      <div class="flex flex-wrap items-center gap-x-3">
+        <span class="text-sm font-medium">Progress Bar:</span>
+        <label class="flex items-center">
+          <input
+            id="progress-next-te"
+            v-model="progressMode"
+            type="radio"
+            value="next-te"
+            class="h-4 w-4 text-green-600 border-gray-300 focus:outline-none focus:ring-0 focus:ring-offset-0"
+          />
+          <span class="ml-2 text-sm text-gray-600">Next TE</span>
+        </label>
+        <label class="flex items-center">
+          <input
+            id="progress-target"
+            v-model="progressMode"
+            type="radio"
+            value="target"
+            class="h-4 w-4 text-green-600 border-gray-300 focus:outline-none focus:ring-0 focus:ring-offset-0"
+          />
+          <span class="ml-2 text-sm text-gray-600">Target TE</span>
+        </label>
       </div>
     </div>
     <template v-if="virtueEggs.includes(egg)">
@@ -88,7 +108,7 @@
                 :backup="backup"
                 :show-spoilers="shouldShowThreshold(eovDelivered[egg - 50])"
                 :show-threshold-spoilers="showThresholdSpoilers"
-                :show-relative-progress="showRelativeProgress"
+                :progress-mode="progressMode"
                 :discovered-thresholds="discoveredThresholds"
                 @time-to-target="handleTimeUpdate"
               />
@@ -98,9 +118,9 @@
               <template v-if="activeEOVDeliveredAdjusted.offline > 1.01 * activeEOVDeliveredAdjusted.online">
                 - {{ fmtApprox(activeEOVDeliveredAdjusted.offline) }}
               </template>
-              <template v-if="shouldShowThreshold(activeEOVDeliveredAdjusted.offline)">
+              <template v-if="showSecondNumberForEgg(egg, activeEOVDeliveredAdjusted.offline)">
                 /
-                {{ fmtApprox(nextTruthEggThreshold(activeEOVDeliveredAdjusted.offline)) }}
+                {{ fmtApprox(secondNumberForEgg(egg, activeEOVDeliveredAdjusted.offline)) }}
               </template>
               <template v-else> delivered</template>
             </div>
@@ -153,14 +173,14 @@
                 :egg="vegg"
                 :show-spoilers="shouldShowThreshold(eovDelivered[vegg - 50])"
                 :show-threshold-spoilers="showThresholdSpoilers"
-                :show-relative-progress="showRelativeProgress"
+                :progress-mode="progressMode"
                 :discovered-thresholds="discoveredThresholds"
                 @time-to-target="handleTimeUpdate"
               />
             </div>
-            <div v-if="shouldShowThreshold(eovDelivered[vegg - 50])">
+            <div v-if="showSecondNumberForEgg(vegg, eovDelivered[vegg - 50])">
               {{ fmtApprox(eovDelivered[vegg - 50]) }} /
-              {{ fmtApprox(nextTruthEggThreshold(eovDelivered[vegg - 50])) }}
+              {{ fmtApprox(secondNumberForEgg(vegg, eovDelivered[vegg - 50])) }}
             </div>
             <div v-else>{{ fmtApprox(eovDelivered[vegg - 50]) }} delivered</div>
           </div>
@@ -239,7 +259,7 @@ import {
   formatDuration,
 } from '@/lib';
 import TruthEggProgressBar from '@/components/TruthEggProgressBar.vue';
-import { intlLocale } from '@/lib/locale';
+import { intlLocale, roundToMinute } from '@/lib/locale';
 import BaseInfo from 'ui/components/BaseInfo.vue';
 import dayjs from 'dayjs';
 
@@ -359,11 +379,13 @@ export default defineComponent({
 
     const targetTEForEgg = (virtueEgg: number) => targetTEsForEggs.value[virtueEgg - 50] ?? targetTE.value;
 
-    const RELATIVE_PROGRESS_KEY = 'showRelativeProgress';
-    const showRelativeProgress = ref(getLocalStorage(RELATIVE_PROGRESS_KEY) !== 'false');
+    const PROGRESS_MODE_KEY = 'progressMode';
+    const progressMode = ref<'next-te' | 'target'>(
+      getLocalStorage(PROGRESS_MODE_KEY) === 'target' ? 'target' : 'next-te'
+    );
 
-    watch(showRelativeProgress, () => {
-      setLocalStorage(RELATIVE_PROGRESS_KEY, showRelativeProgress.value.toString());
+    watch(progressMode, () => {
+      setLocalStorage(PROGRESS_MODE_KEY, progressMode.value);
     });
 
     const onVirtue = computed(() => virtueEggs.includes(backup.value.farms?.at(0)?.eggType || ei.Egg.UNKNOWN));
@@ -377,6 +399,19 @@ export default defineComponent({
     );
 
     const maxTargetTE = computed(() => Math.max(...targetTEsForEggs.value));
+
+    // Second figure under the bar: the target threshold in Target TE mode, otherwise
+    // the next Truth Egg threshold (subject to spoiler discovery).
+    const secondNumberForEgg = (virtueEgg: number, delivered: number) => {
+      const targetThreshold = targetThresholds.value[virtueEgg - 50];
+      return progressMode.value === 'target' && isFinite(targetThreshold)
+        ? targetThreshold
+        : nextTruthEggThreshold(delivered);
+    };
+    const showSecondNumberForEgg = (virtueEgg: number, delivered: number) => {
+      const targetThreshold = targetThresholds.value[virtueEgg - 50];
+      return progressMode.value === 'target' && isFinite(targetThreshold) ? true : shouldShowThreshold(delivered);
+    };
 
     const targetThresholdsKnown = computed(() => {
       const maxAchievableTE = Math.max(...truthEggs.value.map((earned, i) => earned + truthEggsPending.value[i]));
@@ -420,9 +455,6 @@ export default defineComponent({
     // Relative progress starts at the eggs delivered corresponding to the truth eggs already earned,
     // without going past each egg's target (targets can be at or below what's already earned).
     const totalRangeStart = computed(() => {
-      if (!showRelativeProgress.value) {
-        return 0;
-      }
       let start = 0;
       for (let i = 0; i < virtueEggs.length; i++) {
         const threshold = targetThresholds.value[i];
@@ -441,9 +473,7 @@ export default defineComponent({
     // Fall back to the absolute totals when relative mode has nothing left to show:
     // either every target is met, or the relative range is empty.
     const allTargetsMet = computed(() => totalGoal.value > 0 && totalProgress.value >= totalGoal.value);
-    const useRelativeRange = computed(
-      () => showRelativeProgress.value && totalRelativeGoal.value > 0 && !allTargetsMet.value
-    );
+    const useRelativeRange = computed(() => totalRelativeGoal.value > 0 && !allTargetsMet.value);
     const displayedTotalProgress = computed(() =>
       useRelativeRange.value ? totalRelativeProgress.value : totalProgress.value
     );
@@ -492,9 +522,8 @@ export default defineComponent({
         day: '2-digit',
         hour: '2-digit',
         minute: '2-digit',
-        second: '2-digit',
       });
-      return formatter.format(dayjs().add(totalTime.value, 'seconds').toDate());
+      return formatter.format(roundToMinute(dayjs().add(totalTime.value, 'seconds').toDate()));
     });
 
     const totalEggsToTarget = computed(() => {
@@ -567,6 +596,8 @@ export default defineComponent({
       updateTargetTE,
       targetThresholdsKnown,
       targetsSummary,
+      secondNumberForEgg,
+      showSecondNumberForEgg,
       totalProgress,
       totalGoal,
       displayedTotalProgress,
@@ -576,7 +607,7 @@ export default defineComponent({
       totalPercentageConfirmed,
       totalProgressTooltip,
       currentTotalDelivered,
-      showRelativeProgress,
+      progressMode,
       handleTimeUpdate,
       totalTime,
       totalTargetDate,

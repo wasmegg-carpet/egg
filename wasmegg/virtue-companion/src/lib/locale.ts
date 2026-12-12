@@ -5,3 +5,8 @@ export const intlLocale: Intl.LocalesArgument =
   typeof navigator !== 'undefined' && navigator.languages && navigator.languages.length > 0
     ? navigator.languages
     : undefined;
+
+// Round a timestamp to the nearest minute so minute-precision displays don't truncate.
+export function roundToMinute(date: Date): Date {
+  return new Date(Math.ceil(date.getTime() / 60_000) * 60_000);
+}

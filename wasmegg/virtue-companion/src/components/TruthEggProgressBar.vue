@@ -24,13 +24,32 @@
         :style="{ width: computePercentage(eggsLaidOnlineAdjusted) }"
       ></div>
       <div class="h-full bg-green-500 absolute rounded-full" :style="{ width: computePercentage(eggsLaid) }"></div>
+      <template v-if="targetModeThresholds.length >= 10">
+        <div
+          v-for="(threshold, index) in targetModeThresholds"
+          :key="`te-tick-${index}`"
+          class="absolute top-0 bottom-0 w-0.5 bg-gray-600/70"
+          :style="{ left: computePercentage(threshold) }"
+        ></div>
+      </template>
     </div>
     <div
+      v-if="progressMode !== 'target'"
       class="h-8 w-8 absolute top-0 transform -translate-x-1/2"
       :style="{ left: computePercentage(eggsLaidOfflineAdjusted) }"
     >
       <base-icon :icon-rel-path="eggIconPath(egg)" :size="64" class="block h-8 w-8" />
     </div>
+    <template v-if="targetModeThresholds.length < 10">
+      <div
+        v-for="(threshold, index) in targetModeThresholds"
+        :key="`te-threshold-${index}`"
+        class="h-8 absolute top-0 flex items-center transform -translate-x-1/2"
+        :style="{ left: computePercentage(threshold) }"
+      >
+        <base-icon icon-rel-path="egginc/egg_truth.png" :size="64" class="block h-7 w-7" />
+      </div>
+    </template>
     <div class="h-8 w-8 absolute top-0 transform -translate-x-1/2" :style="{ left: '100%' }">
       <base-icon icon-rel-path="egginc/egg_truth.png" :size="64" class="block h-8 w-8" />
     </div>
@@ -59,7 +78,7 @@ import {
   virtueEggs,
 } from '@/lib';
 import BaseIcon from 'ui/components/BaseIcon.vue';
-import { intlLocale } from '@/lib/locale';
+import { intlLocale, roundToMinute } from '@/lib/locale';
 
 function percentage(x: number, y: number, decimals = 3): string {
   return `${trimTrailingZeros((Math.min(x / y, 1) * 100).toFixed(decimals))}%`;
@@ -112,9 +131,9 @@ export default defineComponent({
       type: Boolean,
       default: true,
     },
-    showRelativeProgress: {
-      type: Boolean,
-      default: false,
+    progressMode: {
+      type: String as PropType<'next-te' | 'target'>,
+      default: 'next-te',
     },
     discoveredThresholds: {
       type: Array as PropType<number[]>,
@@ -131,7 +150,7 @@ export default defineComponent({
       egg,
       te,
       targetTE,
-      showRelativeProgress,
+      progressMode,
       discoveredThresholds,
     } = toRefs(props);
     const onVirtue = computed(() => virtueEggs.includes(backup.value.farms?.at(0)?.eggType || ei.Egg.UNKNOWN));
@@ -140,14 +159,34 @@ export default defineComponent({
       online: nextTruthEggThreshold(eggsLaidOnlineAdjusted.value),
     }));
 
-    const rangeStart = computed(() => {
-      if (!showRelativeProgress.value) {
-        return 0;
+    const rangeStart = computed(() => (te.value > 0 ? TE_BREAKPOINTS[te.value - 1] : 0));
+
+    const rangeEnd = computed(() => {
+      const nextThreshold = nextTruthEggTargets.value.offline;
+      if (progressMode.value !== 'target') {
+        return nextThreshold;
       }
-      return te.value > 0 ? TE_BREAKPOINTS[te.value - 1] : 0;
+      const targetThreshold = TE_BREAKPOINTS[targetTE.value - 1];
+      return isFinite(targetThreshold) ? targetThreshold : nextThreshold;
     });
 
-    const rangeEnd = computed(() => nextTruthEggTargets.value.offline);
+    // Truth Egg thresholds that fall between the current level and the target,
+    // rendered as icons along the bar in "progress to target" mode.
+    const targetModeThresholds = computed(() => {
+      if (progressMode.value !== 'target') {
+        return [];
+      }
+      const start = rangeStart.value;
+      const end = rangeEnd.value;
+      const thresholds: number[] = [];
+      for (let level = te.value + 1; level < targetTE.value; level++) {
+        const threshold = TE_BREAKPOINTS[level - 1];
+        if (threshold !== undefined && threshold > start && threshold < end) {
+          thresholds.push(threshold);
+        }
+      }
+      return thresholds;
+    });
 
     const shouldShowThresholdAtIndex = (index: number) => {
       const threshold = TE_BREAKPOINTS[te.value + index];
@@ -189,19 +228,19 @@ export default defineComponent({
         day: '2-digit',
         hour: '2-digit',
         minute: '2-digit',
-        second: '2-digit',
       });
       return timeToThresholds.value.map(timeToTarget => {
         if (timeToTarget > SECONDS_IN_100_YEARS) {
           return `After ${currentYear + 100}`;
         }
-        return formatter.format(dayjs().add(timeToTarget, 'seconds').toDate());
+        return formatter.format(roundToMinute(dayjs().add(timeToTarget, 'seconds').toDate()));
       });
     });
 
-    // Table durations drop the minutes once the duration is over a day.
+    // Trim zero components (so sub-day durations have no "0d") and drop the
+    // minutes once the duration is over a day, to save horizontal space.
     const formatTableDuration = (seconds: number) => {
-      const formatted = formatDuration(seconds, seconds > 86400);
+      const formatted = formatDuration(seconds, true);
       return seconds > 86400 ? formatted.replace(/\d+m$/, '') : formatted;
     };
 
@@ -220,7 +259,7 @@ export default defineComponent({
           const rowClass = index === targetRowIndex ? 'text-xs font-semibold text-[#56b4e9]' : 'text-xs';
           return (
             `<div class="${rowClass}">${index + 1 + te.value}</div>` +
-            `<div class="${rowClass}">${fmtApprox(TE_BREAKPOINTS[index + te.value])}</div>` +
+            `<div class="${rowClass}">${formatEIValue(TE_BREAKPOINTS[index + te.value], { decimals: 2 })}</div>` +
             `<div class="${rowClass}">${formatTableDuration(timeToTarget)}</div>` +
             `<div class="${rowClass}">${formatTableDuration(perTe)}</div>` +
             `<div class="${rowClass} font-mono">${targetDateTimes.value[index]}</div>`
@@ -233,7 +272,7 @@ export default defineComponent({
         `<div class="grid grid-cols-[auto_auto_auto_auto_1fr] gap-x-2">` +
         `<div class="font-semibold text-xs">TE</div>` +
         `<div class="font-semibold text-xs">Target</div>` +
-        `<div class="font-semibold text-xs">Duration</div>` +
+        `<div class="font-semibold text-xs">Time</div>` +
         `<div class="font-semibold text-xs">Per TE</div>` +
         `<div class="font-semibold text-xs">Target Date</div>` +
         rows +
@@ -281,6 +320,7 @@ export default defineComponent({
       nextTruthEggTargets,
       targetDateTimes,
       TE_BREAKPOINTS,
+      targetModeThresholds,
       shouldShowThresholdAtIndex,
     };
   },
