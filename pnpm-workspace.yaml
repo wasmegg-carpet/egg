@@ -19,6 +19,7 @@ packages:
   - wasmegg/researches
   - wasmegg/rockets-tracker
   - wasmegg/shell-company
+  - wasmegg/can-i-solo-this
   - wasmegg/smart-assistant
   - wasmegg/virtue-companion
   - wasmegg/ascension-planner

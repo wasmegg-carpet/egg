@@ -1,0 +1,36 @@
+{
+  "name": "can-i-solo-this",
+  "type": "module",
+  "version": "0.0.0",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "fastbuild": "vite build",
+    "serve": "vite preview",
+    "lint": "eslint --ext .js,.ts,.vue src",
+    "format": "prettier --write \"src/**/*.{js,ts,vue}\""
+  },
+  "dependencies": {
+    "@headlessui/vue": "^1.7.23",
+    "@heroicons/vue": "^1.0.6",
+    "dayjs": "^1.11.20",
+    "lib": "workspace:^",
+    "tippy.js": "^6.3.7",
+    "ui": "workspace:^",
+    "vue": "^3.5.31",
+    "vue-tippy": "^6.7.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/forms": "^0.5.10",
+    "@vitejs/plugin-vue": "^6.0.7",
+    "@vue/compiler-sfc": "^3.5.32",
+    "autoprefixer": "^10.4.27",
+    "pinia": "^3.0.4",
+    "postcss": "^8.5.8",
+    "tailwindcss": "^3.4.4",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.16",
+    "vue-tsc": "^3.2.6"
+  }
+}
