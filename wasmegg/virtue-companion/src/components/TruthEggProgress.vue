@@ -2,41 +2,15 @@
   <div>
     <div class="flex flex-col gap-2 mb-4">
       <div class="flex flex-wrap items-center gap-2">
-        <template v-if="!perEggTargetMode">
-          <label class="text-sm font-medium">Target TE:</label>
-          <input
-            :value="displayGlobalTargetTE"
-            type="number"
-            min="1"
-            max="98"
-            class="w-20 px-2 py-1 border border-gray-300 rounded text-sm"
-            @input="updateGlobalTargetTE"
-          />
-        </template>
-
-        <div class="flex flex-wrap items-center gap-x-3">
-          <span class="text-sm font-medium">Target Selection:</span>
-          <label class="flex items-center">
-            <input
-              id="target-single"
-              v-model="perEggTargetMode"
-              type="radio"
-              :value="false"
-              class="h-4 w-4 text-green-600 border-gray-300 focus:outline-none focus:ring-0 focus:ring-offset-0"
-            />
-            <span class="ml-2 text-sm text-gray-600">Single</span>
-          </label>
-          <label class="flex items-center">
-            <input
-              id="target-per-egg"
-              v-model="perEggTargetMode"
-              type="radio"
-              :value="true"
-              class="h-4 w-4 text-green-600 border-gray-300 focus:outline-none focus:ring-0 focus:ring-offset-0"
-            />
-            <span class="ml-2 text-sm text-gray-600">Per egg</span>
-          </label>
-        </div>
+        <label class="text-sm font-medium">Target TE:</label>
+        <input
+          :value="displayGlobalTargetTE"
+          type="number"
+          min="1"
+          max="98"
+          class="w-20 px-2 py-1 border border-gray-300 rounded text-sm"
+          @input="updateGlobalTargetTE"
+        />
       </div>
 
       <div class="flex flex-wrap items-center gap-x-3">
@@ -70,12 +44,12 @@
         <div class="flex-1">
           <div class="flex items-center justify-between gap-2">
             <div class="font-medium">{{ eggName(egg) }} ({{ virtuePurpose(egg) }})</div>
-            <label v-if="perEggTargetTE" class="flex items-center space-x-1 text-sm text-gray-600 shrink-0">
+            <label class="flex items-center space-x-1 text-sm text-gray-600 shrink-0">
               <span>Target TE</span>
               <input
                 :value="displayTargetTE(egg - 50)"
                 type="number"
-                min="1"
+                :min="minimumTargetTE(egg - 50)"
                 max="98"
                 class="w-12 px-1 py-1.5 border border-gray-300 rounded text-sm"
                 @input="updateTargetTE(egg - 50, $event)"
@@ -104,6 +78,9 @@
                 :eggs-laid-offline-adjusted="activeEOVDeliveredAdjusted.offline"
                 :eggs-laid-online-adjusted="activeEOVDeliveredAdjusted.online"
                 :egg-laying-rate="currentELR"
+                :earned-t-e="truthEggs[egg - 50]"
+                :sync-e-l-r="syncELR"
+                :population-at-cap="populationAtCap"
                 :egg="egg"
                 :backup="backup"
                 :show-spoilers="shouldShowThreshold(eovDelivered[egg - 50])"
@@ -121,6 +98,7 @@
               <template v-if="showSecondNumberForEgg(egg, activeEOVDeliveredAdjusted.offline)">
                 /
                 {{ fmtApprox(secondNumberForEgg(egg, activeEOVDeliveredAdjusted.offline)) }}
+                ({{ fmtApprox(remainingForEgg(egg, activeEOVDeliveredAdjusted.offline)) }} remaining)
               </template>
               <template v-else> delivered</template>
             </div>
@@ -139,12 +117,12 @@
         <div class="flex-1">
           <div class="flex items-center justify-between gap-2">
             <div class="font-medium">{{ eggName(vegg) }} ({{ virtuePurpose(vegg) }})</div>
-            <label v-if="perEggTargetTE" class="flex items-center space-x-1 text-sm text-gray-600 shrink-0">
+            <label class="flex items-center space-x-1 text-sm text-gray-600 shrink-0">
               <span>Target TE</span>
               <input
                 :value="displayTargetTE(vegg - 50)"
                 type="number"
-                min="1"
+                :min="minimumTargetTE(vegg - 50)"
                 max="98"
                 class="w-12 px-1 py-1.5 border border-gray-300 rounded text-sm"
                 @input="updateTargetTE(vegg - 50, $event)"
@@ -169,6 +147,7 @@
                 :eggs-laid="eovDelivered[vegg - 50]"
                 :eggs-laid-offline-adjusted="eovDelivered[vegg - 50]"
                 :egg-laying-rate="0"
+                :earned-t-e="truthEggs[vegg - 50]"
                 :backup="backup"
                 :egg="vegg"
                 :show-spoilers="shouldShowThreshold(eovDelivered[vegg - 50])"
@@ -181,6 +160,7 @@
             <div v-if="showSecondNumberForEgg(vegg, eovDelivered[vegg - 50])">
               {{ fmtApprox(eovDelivered[vegg - 50]) }} /
               {{ fmtApprox(secondNumberForEgg(vegg, eovDelivered[vegg - 50])) }}
+              ({{ fmtApprox(remainingForEgg(vegg, eovDelivered[vegg - 50])) }} remaining)
             </div>
             <div v-else>{{ fmtApprox(eovDelivered[vegg - 50]) }} delivered</div>
           </div>
@@ -197,6 +177,10 @@
             {{ totalTruthEggs }}
             <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-4 w-4 mb-1" />
             earned
+          </div>
+          <div>
+            {{ totalTargetTEs }}
+            <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-4 w-4 mb-1" /> targeted
           </div>
           <div>
             {{ totalTruthEggsPending }}
@@ -227,12 +211,13 @@
               <template v-if="targetThresholdsKnown">
                 {{ fmtApprox(displayedTotalProgress) }} / {{ fmtApprox(displayedTotalGoal) }} ({{
                   totalPercentage.toFixed(2)
-                }}%) towards {{ targetsSummary }}
-                <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-3 w-3" /> on all virtue eggs
+                }}%) towards {{ totalTargetTEs }}<img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-4 w-4 align-top" />
+
+                ({{ fmtApprox(displayedTotalGoal - displayedTotalProgress) }} remaining)
               </template>
               <template v-else>
-                {{ fmtApprox(currentTotalDelivered) }} eggs delivered towards {{ targetsSummary }}
-                <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-3 w-3" /> on all virtue eggs
+                {{ fmtApprox(currentTotalDelivered) }} eggs delivered towards {{ totalTargetTEs }}
+                <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-4 w-4 align-top" />
               </template>
             </div>
           </div>
@@ -260,15 +245,13 @@ import {
 } from '@/lib';
 import TruthEggProgressBar from '@/components/TruthEggProgressBar.vue';
 import { intlLocale, roundToMinute } from '@/lib/locale';
-import BaseInfo from 'ui/components/BaseInfo.vue';
 import dayjs from 'dayjs';
 
 export default defineComponent({
   name: 'TruthEggProgress',
-  components: { TruthEggProgressBar, BaseInfo },
+  components: { TruthEggProgressBar },
   props: {
     targetTE: { type: Number, required: true },
-    perEggTargetTE: { type: Boolean, default: false },
     targetTEs: { type: Array as PropType<number[]>, default: () => [] },
     showThresholdSpoilers: { type: Boolean, required: true },
     egg: { type: Number, required: true },
@@ -278,6 +261,8 @@ export default defineComponent({
     activeEOVDelivered: { type: Number, required: true },
     activeEOVDeliveredAdjusted: { type: Object as PropType<{ offline: number; online: number }>, required: true },
     currentELR: { type: Number, required: true },
+    syncELR: { type: Number, default: 0 },
+    populationAtCap: { type: Boolean, required: true },
     eovDelivered: { type: Array as PropType<number[]>, required: true },
     truthEggsPending: { type: Array as PropType<number[]>, required: true },
     totalTruthEggs: { type: Number, required: true },
@@ -285,7 +270,7 @@ export default defineComponent({
     totaleovDelivered: { type: Number, required: true },
     discoveredThresholds: { type: Array as PropType<number[]>, required: true },
   },
-  emits: ['update:targetTE', 'update:perEggTargetTE', 'update:targetTEs'],
+  emits: ['update:targetTE', 'update:targetTEs'],
   setup(props, { emit }) {
     const {
       backup,
@@ -330,11 +315,6 @@ export default defineComponent({
       }
     };
 
-    const perEggTargetMode = computed({
-      get: () => props.perEggTargetTE,
-      set: (value: boolean) => emit('update:perEggTargetTE', value),
-    });
-
     // A target can't be below the truth eggs already earned (plus pending) on that egg.
     const attainedTEs = computed(() =>
       virtueEggs.map((_, index) => (truthEggs.value[index] || 0) + (truthEggsPending.value[index] || 0))
@@ -348,19 +328,24 @@ export default defineComponent({
       if (!isFinite(value)) {
         return;
       }
+      // Allow partial typing below the floor; it's clamped on blur.
+      if (value < minimumTargetTE(index)) {
+        return;
+      }
       const updated = [...props.targetTEs];
-      updated[index] = Math.min(98, Math.max(1, value));
+      updated[index] = Math.min(98, value);
       emit('update:targetTEs', updated);
     };
 
-    // On blur, raise the stored target to the earned + pending level if it's below it.
+    // On blur, clamp the stored target into [earned + pending, 98] and drop the draft.
     const commitTargetTE = (index: number) => {
       targetTEInputs.value[index] = undefined;
       const minimum = minimumTargetTE(index);
       const current = Math.min(98, Math.max(1, Math.round(Number(props.targetTEs[index])) || 1));
-      if (current < minimum) {
+      const clamped = Math.min(98, Math.max(minimum, current));
+      if (clamped !== current) {
         const updated = [...props.targetTEs];
-        updated[index] = minimum;
+        updated[index] = clamped;
         emit('update:targetTEs', updated);
       }
     };
@@ -368,10 +353,7 @@ export default defineComponent({
     // Target TE of each virtue egg, indexed by eovEarned/eggsDelivered index (egg - 50).
     const targetTEsForEggs = computed(() =>
       virtueEggs.map((_, index) => {
-        const target = Math.max(
-          Number(props.perEggTargetTE ? props.targetTEs[index] : targetTE.value),
-          minimumTargetTE(index)
-        );
+        const target = Math.max(Number(props.targetTEs[index]), minimumTargetTE(index));
         const clamped = Math.min(98, Math.max(1, target));
         return isFinite(clamped) ? clamped : 1;
       })
@@ -400,6 +382,10 @@ export default defineComponent({
 
     const maxTargetTE = computed(() => Math.max(...targetTEsForEggs.value));
 
+    // TEs targeted across every egg; effective targets already include the
+    // earned + pending floor where that exceeds the configured target.
+    const totalTargetTEs = computed(() => targetTEsForEggs.value.reduce((sum, target) => sum + target, 0));
+
     // Second figure under the bar: the target threshold in Target TE mode, otherwise
     // the next Truth Egg threshold (subject to spoiler discovery).
     const secondNumberForEgg = (virtueEgg: number, delivered: number) => {
@@ -408,6 +394,8 @@ export default defineComponent({
         ? targetThreshold
         : nextTruthEggThreshold(delivered);
     };
+    const remainingForEgg = (virtueEgg: number, delivered: number) =>
+      Math.max(0, secondNumberForEgg(virtueEgg, delivered) - delivered);
     const showSecondNumberForEgg = (virtueEgg: number, delivered: number) => {
       const targetThreshold = targetThresholds.value[virtueEgg - 50];
       return progressMode.value === 'target' && isFinite(targetThreshold) ? true : shouldShowThreshold(delivered);
@@ -417,8 +405,6 @@ export default defineComponent({
       const maxAchievableTE = Math.max(...truthEggs.value.map((earned, i) => earned + truthEggsPending.value[i]));
       return showThresholdSpoilers.value || maxTargetTE.value <= maxAchievableTE;
     });
-
-    const targetsSummary = computed(() => (props.perEggTargetTE ? 'per-egg targets' : `${targetTE.value}`));
 
     // Eggs delivered across all virtue eggs. The active egg uses its projected eggs laid
     // (based on online or offline IHR) instead of the confirmed value.
@@ -470,10 +456,16 @@ export default defineComponent({
 
     const totalRelativeProgress = computed(() => Math.max(0, totalProgress.value - totalRangeStart.value));
     const totalRelativeGoal = computed(() => Math.max(0, totalGoal.value - totalRangeStart.value));
-    // Fall back to the absolute totals when relative mode has nothing left to show:
-    // either every target is met, or the relative range is empty.
-    const allTargetsMet = computed(() => totalGoal.value > 0 && totalProgress.value >= totalGoal.value);
-    const useRelativeRange = computed(() => totalRelativeGoal.value > 0 && !allTargetsMet.value);
+    // Relative mode only when the configured target sits above an egg's earned TE.
+    // Targets at or below what's earned fall back to absolute progress, even though the
+    // earned+pending floor raises the effective target (pending TEs don't count here).
+    const hasTargetAboveEarned = computed(() =>
+      virtueEggs.some((_, index) => {
+        const configured = Number(props.targetTEs[index]);
+        return isFinite(configured) && configured > (truthEggs.value[index] || 0);
+      })
+    );
+    const useRelativeRange = computed(() => hasTargetAboveEarned.value && totalRelativeGoal.value > 0);
     const displayedTotalProgress = computed(() =>
       useRelativeRange.value ? totalRelativeProgress.value : totalProgress.value
     );
@@ -587,16 +579,17 @@ export default defineComponent({
       nextTruthEggThreshold,
       virtueEggs,
       shouldShowThreshold,
-      perEggTargetMode,
       updateGlobalTargetTE,
       displayGlobalTargetTE,
       displayTargetTE,
+      minimumTargetTE,
       commitTargetTE,
       targetTEForEgg,
       updateTargetTE,
       targetThresholdsKnown,
-      targetsSummary,
+      totalTargetTEs,
       secondNumberForEgg,
+      remainingForEgg,
       showSecondNumberForEgg,
       totalProgress,
       totalGoal,

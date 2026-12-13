@@ -115,6 +115,14 @@ export default defineComponent({
       type: Number,
       required: true,
     },
+    syncELR: {
+      type: Number,
+      default: 0,
+    },
+    populationAtCap: {
+      type: Boolean,
+      default: false,
+    },
     backup: {
       type: Object as PropType<ei.IBackup>,
       required: true,
@@ -134,6 +142,10 @@ export default defineComponent({
     progressMode: {
       type: String as PropType<'next-te' | 'target'>,
       default: 'next-te',
+    },
+    earnedTE: {
+      type: Number,
+      default: 0,
     },
     discoveredThresholds: {
       type: Array as PropType<number[]>,
@@ -159,7 +171,14 @@ export default defineComponent({
       online: nextTruthEggThreshold(eggsLaidOnlineAdjusted.value),
     }));
 
-    const rangeStart = computed(() => (te.value > 0 ? TE_BREAKPOINTS[te.value - 1] : 0));
+    // Target TE mode starts at the earned Truth Egg level (pending TEs excluded).
+    const rangeStart = computed(() => {
+      const level = progressMode.value === 'target' ? props.earnedTE : te.value;
+      return level > 0 ? TE_BREAKPOINTS[level - 1] : 0;
+    });
+
+    // Start of the TE currently being earned (earned + pending level), used for durations.
+    const currentTeStart = computed(() => (te.value > 0 ? TE_BREAKPOINTS[te.value - 1] : 0));
 
     const rangeEnd = computed(() => {
       const nextThreshold = nextTruthEggTargets.value.offline;
@@ -179,7 +198,8 @@ export default defineComponent({
       const start = rangeStart.value;
       const end = rangeEnd.value;
       const thresholds: number[] = [];
-      for (let level = te.value + 1; level < targetTE.value; level++) {
+      const startLevel = Math.max(props.earnedTE, 0) + 1;
+      for (let level = startLevel; level < targetTE.value; level++) {
         const threshold = TE_BREAKPOINTS[level - 1];
         if (threshold !== undefined && threshold > start && threshold < end) {
           thresholds.push(threshold);
@@ -194,6 +214,27 @@ export default defineComponent({
 
       return result;
     };
+
+    // Whole duration of the current (next) TE. At the population cap the delivery rate is
+    // constant, so it is (next threshold - current TE threshold) / current rate. Below the
+    // cap, the eggs already laid toward this TE are counted at the rate from the last sync
+    // and added to the projected remaining time.
+    const currentTeWholeDuration = computed(() => {
+      const start = currentTeStart.value;
+      const end = TE_BREAKPOINTS[te.value];
+      if (end === undefined) {
+        return undefined;
+      }
+      if (props.populationAtCap) {
+        return props.eggLayingRate > 0 && end > start ? (end - start) / props.eggLayingRate : undefined;
+      }
+      const remaining = timeToThresholds.value[0];
+      if (props.syncELR <= 0 || remaining === undefined || !isFinite(remaining)) {
+        return undefined;
+      }
+      const pastEggs = Math.max(0, eggsLaidOfflineAdjusted.value - start);
+      return pastEggs / props.syncELR + Math.max(0, remaining);
+    });
 
     const computePercentage = (val: number, decimals = 3) => {
       const start = rangeStart.value;
@@ -255,7 +296,10 @@ export default defineComponent({
       const targetRowIndex = targetTE.value - te.value - 1;
       const rows = timeToThresholds.value
         .map((timeToTarget, index) => {
-          const perTe = index === 0 ? timeToTarget : timeToTarget - timeToThresholds.value[index - 1];
+          const perTe =
+            index === 0
+              ? (currentTeWholeDuration.value ?? timeToTarget)
+              : timeToTarget - timeToThresholds.value[index - 1];
           const rowClass = index === targetRowIndex ? 'text-xs font-semibold text-[#56b4e9]' : 'text-xs';
           return (
             `<div class="${rowClass}">${index + 1 + te.value}</div>` +

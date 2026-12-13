@@ -56,7 +56,6 @@
     >
       <truth-egg-progress
         v-model:target-t-e="targetTE"
-        v-model:per-egg-target-t-e="perEggTargetTE"
         v-model:target-t-es="targetTEs"
         :show-threshold-spoilers="showThresholdSpoilers"
         :egg="egg"
@@ -66,6 +65,8 @@
         :active-e-o-v-delivered="activeEOVDelivered"
         :active-e-o-v-delivered-adjusted="activeEOVDeliveredAdjusted"
         :current-e-l-r="currentELR"
+        :sync-e-l-r="effectiveELR"
+        :population-at-cap="populationAtCap"
         :eov-delivered="eovDelivered"
         :truth-eggs-pending="truthEggsPending"
         :total-truth-eggs="totalTruthEggs"
@@ -442,6 +443,13 @@ export default defineComponent({
     const currentELR = computed(() =>
       Math.min((currentPopulation.value / lastRefreshedPopulation) * effectiveELR.value, totalVehicleSpace.value)
     );
+    // Once population reaches the hab/shipping limit, the egg delivery rate stays constant.
+    const populationAtCap = computed(() => {
+      const maxByShipping =
+        eggLayingRate.value > 0 ? (totalVehicleSpace.value / eggLayingRate.value) * lastRefreshedPopulation : Infinity;
+      const effectivePopulationCap = Math.min(totalHabSpace.value, maxByShipping);
+      return currentPopulation.value >= effectivePopulationCap;
+    });
 
     const clothedTE = computed(() => calculateClothedTE(backup, artifacts, modifiers.value));
 
@@ -512,7 +520,6 @@ export default defineComponent({
     const { isVisibleSection, toggleSectionVisibility } = useSectionVisibility();
 
     const TARGET_TE_LOCALSTORAGE_KEY = 'targetTE';
-    const TARGET_TE_PER_EGG_LOCALSTORAGE_KEY = 'targetTEPerEgg';
     const TARGET_TES_LOCALSTORAGE_KEY = 'targetTEs';
     const THRESHOLD_SPOILERS_LOCALSTORAGE_KEY = 'showThresholdSpoilers';
     const SHOW_HAB_VEHICLE_ICONS_KEY = 'showHabVehicleIcons';
@@ -535,19 +542,22 @@ export default defineComponent({
         return [];
       }
     })();
-    const perEggTargetTE = ref(getLocalStorage(TARGET_TE_PER_EGG_LOCALSTORAGE_KEY) === 'true');
     const targetTEs = ref<number[]>(
       virtueEggs.map((_, index) => {
         const saved = Math.round(Number(savedTargetTEs[index]));
         // Until the user customizes a per-egg target, start from the shared target.
-        const base = !isFinite(saved) || saved < 1 ? targetTE.value : Math.min(98, saved);
-        // Never start below the truth eggs already earned (plus pending) on that egg.
+        const base = !isFinite(saved) || saved < 1 ? targetTE.value : saved;
         const minimum = (truthEggs.value[index] || 0) + (truthEggsPending.value[index] || 0);
-        return Math.max(1, Math.min(98, Math.max(base, minimum)));
+        return Math.min(98, Math.max(1, base, minimum));
       })
     );
+    // Total effective target TEs, with each egg floored at its earned + pending level.
     const targetTETotal = computed(() =>
-      perEggTargetTE.value ? targetTEs.value.reduce((sum, value) => sum + value, 0) : targetTE.value * 5
+      virtueEggs.reduce((sum, _, index) => {
+        const target = targetTEs.value[index];
+        const minimum = (truthEggs.value[index] || 0) + (truthEggsPending.value[index] || 0);
+        return sum + Math.min(98, Math.max(1, target, minimum));
+      }, 0)
     );
     const showThresholdSpoilers = ref(getLocalStorage(THRESHOLD_SPOILERS_LOCALSTORAGE_KEY) !== 'false'); // Default to true
     const showHabVehicleIcons = ref(getLocalStorage(SHOW_HAB_VEHICLE_ICONS_KEY) !== 'false'); // Default to true
@@ -558,19 +568,11 @@ export default defineComponent({
       if (targetTE.value > 98) {
         targetTE.value = 98;
       }
-      // Keep the per-egg targets in step while only the shared target is in use,
-      // never dropping below each egg's earned + pending Truth Eggs.
-      if (!perEggTargetTE.value) {
-        targetTEs.value = virtueEggs.map((_, index) =>
-          Math.min(98, Math.max(1, targetTE.value, truthEggs.value[index] + truthEggsPending.value[index]))
-        );
-      }
+      // The shared target sets every per-egg target, never below that egg's earned + pending.
+      targetTEs.value = virtueEggs.map((_, index) =>
+        Math.min(98, Math.max(1, targetTE.value, truthEggs.value[index] + truthEggsPending.value[index]))
+      );
       setLocalStorage(TARGET_TE_LOCALSTORAGE_KEY, targetTE.value.toString());
-    });
-
-    // eslint-disable-next-line vue/no-watch-after-await
-    watch(perEggTargetTE, () => {
-      setLocalStorage(TARGET_TE_PER_EGG_LOCALSTORAGE_KEY, perEggTargetTE.value.toString());
     });
 
     // eslint-disable-next-line vue/no-watch-after-await
@@ -644,6 +646,8 @@ export default defineComponent({
       eovDelivered,
       totaleovDelivered,
       currentELR,
+      effectiveELR,
+      populationAtCap,
       activeEOVDelivered,
       activeEOVDeliveredAdjusted,
       truthEggsPendingAdjusted,
@@ -654,7 +658,6 @@ export default defineComponent({
       totalResets,
       nextShiftSE,
       targetTE,
-      perEggTargetTE,
       targetTEs,
       targetTETotal,
       showThresholdSpoilers,
