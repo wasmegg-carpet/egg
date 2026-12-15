@@ -179,12 +179,12 @@
             earned
           </div>
           <div>
-            {{ totalTargetTEs }}
-            <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-4 w-4 mb-1" /> targeted
-          </div>
-          <div>
             {{ totalTruthEggsPending }}
             <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-4 w-4 mb-1" /> pending
+          </div>
+          <div>
+            {{ totalTargetTEs }}
+            <img :src="iconURL('egginc/egg_truth.png', 64)" class="inline h-4 w-4 mb-1" /> targeted
           </div>
           <div>{{ fmtApprox(currentTotalDelivered) }} Virtue Eggs delivered</div>
           <div class="mt-2">
