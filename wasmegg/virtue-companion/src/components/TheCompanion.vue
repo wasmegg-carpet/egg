@@ -56,6 +56,7 @@
     >
       <truth-egg-progress
         v-model:target-t-e="targetTE"
+        v-model:target-t-es="targetTEs"
         :show-threshold-spoilers="showThresholdSpoilers"
         :egg="egg"
         :backup="backup"
@@ -64,6 +65,8 @@
         :active-e-o-v-delivered="activeEOVDelivered"
         :active-e-o-v-delivered-adjusted="activeEOVDeliveredAdjusted"
         :current-e-l-r="currentELR"
+        :sync-e-l-r="effectiveELR"
+        :population-at-cap="populationAtCap"
         :eov-delivered="eovDelivered"
         :truth-eggs-pending="truthEggsPending"
         :total-truth-eggs="totalTruthEggs"
@@ -144,7 +147,7 @@
           ref="earningsSectionRef"
           :backup="backup"
           :optimal-artifacts="cteArtiSet.artifacts"
-          :target-t-e="targetTE"
+          :target-t-e-total="targetTETotal"
           :current-population="currentPopulation"
           :total-truth-eggs-pending="totalTruthEggsPending"
         />
@@ -411,7 +414,13 @@ export default defineComponent({
     const truthEggsPending = computed(() => {
       return truthEggs.value.map((earned, index) => pendingTruthEggs(eovDelivered.value[index], earned) || 0);
     });
-    const totalTruthEggsPending = computed(() => truthEggsPending.value.reduce((a, b) => a + b, 0));
+    // Include the projected (offline) eggs laid on the active farm since the last sync.
+    const totalTruthEggsPending = computed(() =>
+      truthEggs.value.reduce((sum, earned, index) => {
+        const delivered = index === egg - 50 ? activeEOVDeliveredAdjusted.value.offline : eovDelivered.value[index];
+        return sum + (pendingTruthEggs(delivered, earned) || 0);
+      }, 0)
+    );
     const activeEOVDelivered = eovDelivered.value[egg - 50];
 
     // Determine which truth egg thresholds have been discovered (reached by any virtue egg)
@@ -434,6 +443,13 @@ export default defineComponent({
     const currentELR = computed(() =>
       Math.min((currentPopulation.value / lastRefreshedPopulation) * effectiveELR.value, totalVehicleSpace.value)
     );
+    // Once population reaches the hab/shipping limit, the egg delivery rate stays constant.
+    const populationAtCap = computed(() => {
+      const maxByShipping =
+        eggLayingRate.value > 0 ? (totalVehicleSpace.value / eggLayingRate.value) * lastRefreshedPopulation : Infinity;
+      const effectivePopulationCap = Math.min(totalHabSpace.value, maxByShipping);
+      return currentPopulation.value >= effectivePopulationCap;
+    });
 
     const clothedTE = computed(() => calculateClothedTE(backup, artifacts, modifiers.value));
 
@@ -504,21 +520,46 @@ export default defineComponent({
     const { isVisibleSection, toggleSectionVisibility } = useSectionVisibility();
 
     const TARGET_TE_LOCALSTORAGE_KEY = 'targetTE';
+    const TARGET_TES_LOCALSTORAGE_KEY = 'targetTEs';
     const THRESHOLD_SPOILERS_LOCALSTORAGE_KEY = 'showThresholdSpoilers';
     const SHOW_HAB_VEHICLE_ICONS_KEY = 'showHabVehicleIcons';
 
     const truthEggsWithPending = computed(() =>
       truthEggs.value.map((earned, index) => earned + truthEggsPending.value[index])
     );
-    const defaultTargetTE = computed(() =>
-      Math.max(Math.min(...truthEggsWithPending.value) + 5, Math.max(...truthEggsWithPending.value))
-    );
+    const defaultTargetTE = computed(() => Math.max(1, Math.min(...truthEggsWithPending.value)));
 
     const savedTargetTE = ref(parseInt(getLocalStorage(TARGET_TE_LOCALSTORAGE_KEY) || '') || defaultTargetTE.value);
     const targetTE = ref(
       Math.min(98, savedTargetTE.value < defaultTargetTE.value ? defaultTargetTE.value : savedTargetTE.value)
     );
-    const showThresholdSpoilers = ref(getLocalStorage(THRESHOLD_SPOILERS_LOCALSTORAGE_KEY) === 'true'); // Default to false
+
+    const savedTargetTEs = (() => {
+      try {
+        const parsed = JSON.parse(getLocalStorage(TARGET_TES_LOCALSTORAGE_KEY) || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    })();
+    const targetTEs = ref<number[]>(
+      virtueEggs.map((_, index) => {
+        const saved = Math.round(Number(savedTargetTEs[index]));
+        // Until the user customizes a per-egg target, start from the shared target.
+        const base = !isFinite(saved) || saved < 1 ? targetTE.value : saved;
+        const minimum = (truthEggs.value[index] || 0) + (truthEggsPending.value[index] || 0);
+        return Math.min(98, Math.max(1, base, minimum));
+      })
+    );
+    // Total effective target TEs, with each egg floored at its earned + pending level.
+    const targetTETotal = computed(() =>
+      virtueEggs.reduce((sum, _, index) => {
+        const target = targetTEs.value[index];
+        const minimum = (truthEggs.value[index] || 0) + (truthEggsPending.value[index] || 0);
+        return sum + Math.min(98, Math.max(1, target, minimum));
+      }, 0)
+    );
+    const showThresholdSpoilers = ref(getLocalStorage(THRESHOLD_SPOILERS_LOCALSTORAGE_KEY) !== 'false'); // Default to true
     const showHabVehicleIcons = ref(getLocalStorage(SHOW_HAB_VEHICLE_ICONS_KEY) !== 'false'); // Default to true
 
     // eslint-disable-next-line vue/no-watch-after-await
@@ -527,7 +568,20 @@ export default defineComponent({
       if (targetTE.value > 98) {
         targetTE.value = 98;
       }
+      // The shared target sets every per-egg target, never below that egg's earned + pending.
+      targetTEs.value = virtueEggs.map((_, index) =>
+        Math.min(98, Math.max(1, targetTE.value, truthEggs.value[index] + truthEggsPending.value[index]))
+      );
       setLocalStorage(TARGET_TE_LOCALSTORAGE_KEY, targetTE.value.toString());
+    });
+
+    // eslint-disable-next-line vue/no-watch-after-await
+    watch(targetTEs, () => {
+      const clamped = targetTEs.value.map(value => Math.min(98, Math.max(1, Math.round(Number(value)) || 1)));
+      if (clamped.some((value, index) => value !== targetTEs.value[index])) {
+        targetTEs.value = clamped;
+      }
+      setLocalStorage(TARGET_TES_LOCALSTORAGE_KEY, JSON.stringify(targetTEs.value));
     });
 
     // eslint-disable-next-line vue/no-watch-after-await
@@ -592,6 +646,8 @@ export default defineComponent({
       eovDelivered,
       totaleovDelivered,
       currentELR,
+      effectiveELR,
+      populationAtCap,
       activeEOVDelivered,
       activeEOVDeliveredAdjusted,
       truthEggsPendingAdjusted,
@@ -602,6 +658,8 @@ export default defineComponent({
       totalResets,
       nextShiftSE,
       targetTE,
+      targetTEs,
+      targetTETotal,
       showThresholdSpoilers,
       showHabVehicleIcons,
 
