@@ -30256,5 +30256,23 @@
     "startTimestamp": 1797267600,
     "type": "earnings-boost",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1797440400,
+    "id": "event-12-15",
+    "message": "2x GIFTS!",
+    "multiplier": 2,
+    "startTimestamp": 1797354000,
+    "type": "gift-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797440400,
+    "id": "ultra-12-15",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1797354000,
+    "type": "hab-sale",
+    "ultra": true
   }
 ]
