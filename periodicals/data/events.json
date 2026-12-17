@@ -30292,5 +30292,23 @@
     "startTimestamp": 1797440400,
     "type": "piggy-boost",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1797613200,
+    "id": "event-12-17",
+    "message": "3x FUELING!",
+    "multiplier": 3,
+    "startTimestamp": 1797526800,
+    "type": "mission-fuel",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797613200,
+    "id": "ultra-12-17",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1797526800,
+    "type": "drone-boost",
+    "ultra": true
   }
 ]
