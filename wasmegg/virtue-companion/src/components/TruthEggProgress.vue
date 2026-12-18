@@ -508,6 +508,9 @@ export default defineComponent({
         const currentYear = dayjs().year();
         return `after ${currentYear + 100}`;
       }
+      if (!Number.isFinite(totalTime.value) || totalTime.value < 0) {
+        return '\u2013';
+      }
       const formatter = new Intl.DateTimeFormat(intlLocale, {
         year: 'numeric',
         month: '2-digit',

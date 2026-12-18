@@ -274,6 +274,9 @@ export default defineComponent({
         if (timeToTarget > SECONDS_IN_100_YEARS) {
           return `After ${currentYear + 100}`;
         }
+        if (!Number.isFinite(timeToTarget) || timeToTarget < 0) {
+          return '\u2013';
+        }
         return formatter.format(roundToMinute(dayjs().add(timeToTarget, 'seconds').toDate()));
       });
     });
