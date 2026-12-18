@@ -356,6 +356,38 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     detect();
   }
 
+  /** Bumped when the page switches to another account: a search or table load the last account
+   *  started is dropped when it answers. */
+  let account = 0;
+  /**
+   * Another account loaded (the player form, or a plan for another player): what was found for the
+   * last one is cleared until a search runs again, and a table the store picked by their id and gear
+   * is picked again. A fresh backup of the same account keeps the answer (`onSaveLoaded`).
+   */
+  function onAccountChanged(): void {
+    account++;
+    refreshedBackup.value = null;
+    answer.value = null;
+    comparison.value = null;
+    answerCollapsed.value = false;
+    status.value = 'idle';
+    progress.value = null;
+    error.value = '';
+    // A hand-loaded table (pickedFor null) is the user's to keep.
+    if (pickedFor !== null && tableStatus.value !== 'idle') {
+      const was = account;
+      void (loadingTable ?? Promise.resolve()).then(() => {
+        if (was === account) return loadTable();
+      });
+    }
+  }
+  watch(
+    () => initialState.playerId,
+    (id, was) => {
+      if (id !== was) onAccountChanged();
+    }
+  );
+
   /** The save's egg counts in table order (catch-up included when an ascension is in progress), or
    *  null with no save loaded. */
   const saveDelivered = computed<number[] | null>(() => {
@@ -756,8 +788,9 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
 
   async function search(): Promise<void> {
     if (status.value === 'running') return;
+    const asOf = account;
     if (tableStatus.value !== 'ready') await loadTable();
-    if (tableStatus.value !== 'ready' || problem.value) return;
+    if (asOf !== account || tableStatus.value !== 'ready' || problem.value) return;
     const now = Math.floor(Date.now() / 1000);
     // The catch-up runs to the moment the search starts from.
     if (fromSave.value) detect(now);
@@ -773,12 +806,15 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       try {
         contBuilds = await simulateBuilds(continueBuild);
       } catch (err) {
+        if (asOf !== account) return;
         status.value = 'error';
         error.value = `Could not simulate the rest of your current build: ${err instanceof Error ? err.message : err}`;
         return;
       } finally {
         simulatingBuild.value = false;
       }
+      // Another account loaded while the build was simulated: its search is not this one.
+      if (asOf !== account) return;
     }
     // The save's real counts only when starting from the save's own TE; a typed start TE uses the
     // table's canonical share.
@@ -834,7 +870,9 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
           return;
         }
         pending.delete(requestId);
-        if (r.type === 'result') {
+        if (asOf !== account) {
+          // Found for the account loaded before: `onAccountChanged` already cleared what it showed.
+        } else if (r.type === 'result') {
           answer.value = { ...asked, options, found: r.found, ms: r.ms };
           comparison.value = null;
           answerCollapsed.value = false;
