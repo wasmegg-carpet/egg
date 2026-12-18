@@ -359,6 +359,11 @@ export default defineComponent({
     }
 
     const farm = backup.farms[0]; // Home farm
+    // A freshly prestiged / egg-switched save can report 0 chickens; treat it as 1
+    // so population-scaled rate formulas don't divide by zero.
+    if (!farm.numChickens) {
+      farm.numChickens = 1;
+    }
     const homeFarm = new Farm(backup, backup.farms[0]);
     const egg = farm.eggType!;
     const lastRefreshedTimestamp = farm.lastStepTime! * 1000;
