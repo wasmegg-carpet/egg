@@ -15,10 +15,10 @@
  */
 import { canonicalDelivered, pacificHourOfWeek, sweepTails } from './precomputedLeg';
 import {
-  firstLegOptions,
+  firstLegsFor,
   legsFrom,
   priceLeg,
-  settleArrival,
+  settleFirst,
   SweepCache,
   type Arrival,
   type BuildLookup,
@@ -258,7 +258,10 @@ export function enumerateChains(
     const last = i === n - 1;
     if (last) {
       // Only the target is wanted: priced straight there, as the finder prices a chain.
-      const pr = priceLeg(table, item.te, item.time, item.delivered, final, o.avoid, item.farm, o.tableSchedule, o.dates);
+      // At the player's moment (`Arrival.exact`), the prestige is exactly then.
+      const pr = item.exact
+        ? priceLeg(table, item.te, item.time, item.delivered, final, undefined, null, o.tableSchedule, undefined)
+        : priceLeg(table, item.te, item.time, item.delivered, final, o.avoid, item.farm, o.tableSchedule, o.dates);
       if (!pr || pr.end > limit || hit(mask, pr.start) !== all) return;
       // As the finder holds it (routeFinder.ts `MIN_LEG_SECONDS`): only the whole route may be shorter.
       if (o.minLegSeconds && pr.end - pr.start < o.minLegSeconds && i > 0) return;
@@ -305,9 +308,10 @@ export function enumerateChains(
     );
   };
 
-  if (o.cont) {
+  const firstLegs = firstLegsFor(table, o);
+  if (firstLegs) {
     // The ascension in progress: continued to its stop, or ended now and a fresh build (as the route).
-    for (const f of firstLegOptions(table, { ...o, cont: o.cont })) {
+    for (const f of firstLegs) {
       if (capped) break;
       if (f.continued !== firstContinued || (n === 1) !== (f.to === final) || f.to > final) continue;
       if (!allowed(o.startTE, f.to)) continue;
@@ -318,7 +322,7 @@ export function enumerateChains(
         if (f.end <= limit && m === all) record(f.end);
         continue;
       }
-      const settled = settleArrival(f.endTE, f.end, f.delivered, f.farm, final, o.avoid);
+      const settled = settleFirst(f, final, o.avoid);
       if (!settled || hopeless(0, settled.te, settled.time) || missed(m, settled.time)) continue;
       walk(
         1,
@@ -328,7 +332,7 @@ export function enumerateChains(
           time: settled.time,
           delivered: settled.delivered,
           stop: f.to,
-          farm: f.farm,
+          ...(settled.exact ? { exact: true } : { farm: f.farm }),
           ...(settled.heldNext ? { held: true } : {}),
         },
         m

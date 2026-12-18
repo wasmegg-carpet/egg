@@ -7,7 +7,8 @@
  * variant (`N-sale`, `-tier13`). A prestige that waits (for eggs, or for blocked dates or hours) is
  * the previous ascension's end-time override at that prestige: the farm lays on until then. Ending
  * the ascension in progress later than now (a first prestige that waits) is an extra first ascension,
- * the farm in progress continued to that moment.
+ * the farm in progress continued to that moment. So is a continued first ascension the player ends at a
+ * moment of their own (`RouteLeg.until`, Hypothetical with only a date).
  */
 import { countTEThresholdsPassed } from '@/lib/truthEggs';
 import { searchWithTab } from '@/stores/ui';
@@ -72,6 +73,8 @@ export function routeToHandoff(answer: InstantAnswer, route: Route, now = Date.n
     if (variant) variantOverrides[k] = variant;
     const next = legs[i + 1];
     if (next && (next.waited || next.held)) endTimeOverrides[k] = next.start;
+    // Continued until the player's own prestige moment, not to a stop.
+    else if (leg.until !== undefined) endTimeOverrides[k] = leg.until;
   });
 
   // Continuing starts now; a prestige at its whole hour, but never before now when it is the save's.

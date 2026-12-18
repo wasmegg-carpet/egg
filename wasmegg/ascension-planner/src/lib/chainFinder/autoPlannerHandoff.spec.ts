@@ -43,6 +43,18 @@ describe('routeToHandoff', () => {
     expect(h.endTimeOverrides).toEqual({ 0: 1010 * H });
   });
 
+  it('ends a continued first ascension at the moment the player fixed', () => {
+    const r = route([
+      leg(200, 215, 1000 * H, 1200 * H, { continued: true, until: 1200 * H, sales: 0 }),
+      leg(215, 250, 1200 * H, 1400 * H),
+    ]);
+    const h = routeToHandoff(answer({ hypothetical: false, inProgress: { claimedTE: 200 } }), r, 1000 * H);
+    expect(h.targets).toEqual([215, 250]);
+    expect(h.start).toBe(1000 * H);
+    expect(h.variantOverrides).toEqual({ 0: 'continue', 1: '2-sale' });
+    expect(h.endTimeOverrides).toEqual({ 0: 1200 * H });
+  });
+
   it('never starts a plan from the save before now', () => {
     const r = route([leg(200, 250, 1001 * H, 1100 * H)]);
     const h = routeToHandoff(answer({ hypothetical: false }), r, 1003 * H);

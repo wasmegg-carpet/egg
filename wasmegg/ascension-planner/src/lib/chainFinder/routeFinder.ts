@@ -88,6 +88,9 @@ export interface RouteLeg {
   exactEnd: number;
   /** The first leg only: continuing the ascension in progress instead of prestiging. */
   continued?: boolean;
+  /** A continued first leg the player ends at a moment of their own (`FindOptions.forced` `at`): `end`
+   *  is that moment, the prestige, and `to` the TE the farm has by then. */
+  until?: number;
   /** A one-day build (`isOneDayBuild`): the whole build done inside one Research Sale, at full rate. */
   oneDay?: boolean;
   /** Its prestige waited for a blocked date or hour to pass (`FindOptions.avoid`); the eggs laid
@@ -130,6 +133,12 @@ export interface FindOptions {
   contEgg?: number;
   /** The target TE (490 for By a date). */
   final: number;
+  /** A first prestige the player fixed (Chain Finder's Hypothetical with only a TE, or only a date):
+   *  the ascension in progress (`cont`) continues to TE `te`, or until unix second `at` (a whole hour),
+   *  then prestiges. The first ascension is then that one leg (`forcedFirstLeg`), whose stop the polish
+   *  never moves. After a TE, the prestige may still wait for eggs, but not past the next TE; after a
+   *  date it starts exactly then, neither held by blocked hours nor waiting. Needs `cont`. */
+  forced?: ForcedFirst;
   /** Most ascensions to consider. */
   maxAscensions: number;
   /** Shortest a prestige's ascension may take, prestige to stop (MIN_LEG_SECONDS); none when left out.
@@ -159,6 +168,8 @@ export interface FindOptions {
   /** Told after each number of ascensions is done, for a progress line. */
   onProgress?: (done: number, of: number) => void;
 }
+
+export type ForcedFirst = { te: number } | { at: number };
 
 export { mergeBlocked, nextAllowed, type Blocked } from '@/lib/availability/spans';
 /** The farm a stop is reached on: the egg it lays (EGG_ORDER index) and its rate, eggs per second. */
@@ -388,6 +399,8 @@ interface Label {
   heldNext?: boolean;
   /** The farm the stop was reached on, laying until the next prestige (`holdArrival`). */
   farm?: Farm;
+  /** The next prestige is at `time` exactly (`Arrival.exact`). */
+  exact?: boolean;
 }
 
 /**
@@ -513,6 +526,9 @@ export interface Arrival {
   /** Its prestige already waited for a blocked span (`settleArrival`). */
   held?: boolean;
   farm?: Farm;
+  /** The next prestige is at `time` exactly, the player's moment (`settleFirst`): not held for blocked
+   *  hours or dates, and nothing laid. */
+  exact?: boolean;
 }
 
 interface Candidate {
@@ -569,7 +585,9 @@ export function legsFrom(
   const te = item.te;
   // On the hour (or later, until a build fits before the player's dates), the farm laying on until the
   // prestige (a held arrival is there already); inside the sale, the build can start at once.
-  const p = prestigeWithBuilds(table, te, item.time, item.delivered, item.farm, avoid, dates);
+  const p = item.exact
+    ? prestigeWithBuilds(table, te, item.time, item.delivered, null, undefined, undefined)
+    : prestigeWithBuilds(table, te, item.time, item.delivered, item.farm, avoid, dates);
   const startAt = p.at;
   // Held here at the plan start, or for the player's dates; other holds were settled on arrival (`settleArrival`).
   const held = item.held || startAt !== nextHour(item.time);
@@ -707,6 +725,119 @@ export interface FirstLeg {
   oneDay?: boolean;
   /** The farm it leaves laying (`farmAfter`). */
   farm: Farm;
+  /** Continued until the player's prestige moment (`RouteLeg.until`). */
+  until?: number;
+}
+
+/** The arrival a first leg leaves for the next prestige (`settleArrival`); one ended at the player's
+ *  moment (`until`) prestiges exactly then, so it is neither held nor laid on (`Arrival.exact`). */
+export function settleFirst(
+  f: FirstLeg,
+  top: number,
+  avoid: Blocked | undefined
+): (NonNullable<ReturnType<typeof settleArrival>> & { exact?: true }) | null {
+  if (f.until === undefined) return settleArrival(f.endTE, f.end, f.delivered, f.farm, top, avoid);
+  return { te: Math.min(f.endTE, top), time: f.end, delivered: f.delivered, heldNext: false, terminal: false, exact: true };
+}
+
+/** The first legs a search starts from: the player's forced one (`forcedFirstLeg`), else both ways to
+ *  every stop (`firstLegOptions`); null without an ascension in progress. */
+export function firstLegsFor(table: BuildLookup, o: FindOptions): FirstLeg[] | null {
+  if (!o.cont) return null;
+  if (o.forced) {
+    const f = forcedFirstLeg({ ...o, cont: o.cont, forced: o.forced });
+    return f ? [f] : [];
+  }
+  return firstLegOptions(table, { ...o, cont: o.cont });
+}
+
+/** Kindness's index in EGG_ORDER: K3's wait, the first after a build, lays it. */
+const KIND_IDX = 1;
+
+/**
+ * The one first leg the player fixed (`FindOptions.forced`): the ascension in progress continued, the
+ * fastest of its builds (`contBuilds`), however long that takes.
+ *
+ * To a TE: to that stop, as `firstLegOptions` continues one. Until a moment: the TE the farm has by
+ * then, from the build with the most eggs (`exactTE`) then: its last stop reached before it, the farm
+ * laying on to the moment as a TE phase planned to end there (`waitLaying`); a build whose purchases
+ * end by then but no TE yet, laying kindness (K3's wait); one not done by then, the farm as it is
+ * now. A route that reaches `final` before the moment needs no prestige: that leg is the plain one.
+ */
+export function forcedFirstLeg(o: FindOptions & { cont: BuildParams; forced: ForcedFirst }): FirstLeg | null {
+  const te = o.startTE;
+  const delivered = o.startDelivered ?? canonicalDelivered(te);
+  const builds = o.contBuilds?.length ? o.contBuilds : [o.cont];
+  const sched = o.tableSchedule ? { availability: o.tableSchedule, start: o.start } : undefined;
+  const sweeps = builds.map(b => sweepTails(b, o.final, 0, te + 1, sched));
+  const base = (b: BuildParams) => ({
+    from: te,
+    exactFrom: exactTE(delivered),
+    start: o.start,
+    continued: true,
+    sales: b.sales,
+    tier13: b.tier13,
+    ...(b.buyNow ? { buyNow: true } : {}),
+  });
+  const toStop = (c: { sweep: TailSweep; build: BuildParams; i: number }): FirstLeg => {
+    const eggs = [0, 0, 0, 0, 0];
+    c.sweep.deliveredInto(c.i, eggs);
+    return {
+      ...base(c.build),
+      to: c.sweep.from + c.i,
+      endTE: c.sweep.endTE[c.i],
+      end: o.start + c.sweep.seconds[c.i],
+      delivered: eggs,
+      farm: farmAfter(c.build, eggs),
+    };
+  };
+  const reachable = (c: ReturnType<typeof fastest>) => (c && Number.isFinite(c.sweep.seconds[c.i]) ? c : null);
+
+  if ('te' in o.forced) {
+    if (o.forced.te <= te) return null;
+    const c = reachable(fastest(sweeps, builds, Math.min(o.forced.te, o.final)));
+    return c && toStop(c);
+  }
+
+  const at = o.forced.at;
+  const dt = at - o.start;
+  if (!(dt >= 0)) return null;
+  const done = reachable(fastest(sweeps, builds, o.final));
+  if (done && done.sweep.seconds[done.i] <= dt) return toStop(done);
+
+  let best: { eggs: number[]; build: BuildParams; farm: Farm; exact: number } | null = null;
+  for (const [j, b] of builds.entries()) {
+    const sw = sweeps[j];
+    let i = -1;
+    for (let k = 0; k < sw.seconds.length; k++) if (sw.seconds[k] <= dt) i = k;
+    let eggs: number[];
+    let farm: Farm;
+    if (i >= 0) {
+      const reached = [0, 0, 0, 0, 0];
+      sw.deliveredInto(i, reached);
+      farm = farmAfter(b, reached);
+      eggs = waitLaying(reached, farm, o.start + sw.seconds[i], at).delivered;
+    } else if (dt >= b.waitStart) {
+      farm = { egg: KIND_IDX, rate: b.peakELR };
+      eggs = laidOn(b.delivered, farm, dt - b.waitStart);
+    } else {
+      farm = contFarm(o) ?? { egg: KIND_IDX, rate: o.cont.peakELR };
+      eggs = laidOn(delivered, farm, dt);
+    }
+    const exact = exactTE(eggs);
+    if (!best || exact > best.exact) best = { eggs, build: b, farm, exact };
+  }
+  if (!best) return null;
+  const reached = Math.max(te, teOf(best.eggs));
+  return {
+    ...base(best.build),
+    to: reached,
+    endTE: reached,
+    end: at,
+    delivered: best.eggs,
+    farm: best.farm,
+    until: at,
+  };
 }
 
 /**
@@ -830,15 +961,16 @@ export function findRoutes(table: BuildLookup, o: FindOptions): FoundRoutes {
 
   for (let k = 0; k < K; k++) {
     o.onProgress?.(k, K);
-    if (k === 0 && o.cont) {
+    const firstLegs = k === 0 ? firstLegsFor(table, o) : null;
+    if (firstLegs) {
       const start = arrivals[0].get(o.startTE)![0];
       // The ascension in progress is the first: continuing it to a stop is one ascension; prestiging it
       // now ends it, and the fresh build to the stop is a second.
-      for (const f of firstLegOptions(table, { ...o, cont: o.cont })) {
+      for (const f of firstLegs) {
         const k1 = f.continued ? 1 : 2;
         if (k1 > K) continue;
         const leg = firstLeg(f);
-        const settled = settleArrival(f.endTE, f.end, f.delivered, f.farm, top, o.avoid);
+        const settled = settleFirst(f, top, o.avoid);
         if (!settled) continue;
         if (settled.terminal && keepHighEnds) {
           checked++;
@@ -849,7 +981,7 @@ export function findRoutes(table: BuildLookup, o: FindOptions): FoundRoutes {
           delivered: settled.delivered,
           prev: start,
           leg,
-          farm: f.farm,
+          ...(settled.exact ? { exact: true } : { farm: f.farm }),
           ...(settled.heldNext ? { heldNext: true } : {}),
         });
       }
@@ -866,6 +998,7 @@ export function findRoutes(table: BuildLookup, o: FindOptions): FoundRoutes {
           ...(l.leg ? { stop: l.leg.to } : {}),
           ...(l.heldNext ? { held: true } : {}),
           ...(l.farm ? { farm: l.farm } : {}),
+          ...(l.exact ? { exact: true } : {}),
         });
     if (!items.length) break;
     const { candidates, terminals: ends } = expandArrivals(
@@ -945,6 +1078,7 @@ export function firstLeg(f: FirstLeg): RouteLeg {
     exactFrom: f.exactFrom,
     exactEnd: exactTE(f.delivered),
     ...(f.continued ? { continued: true } : {}),
+    ...(f.until !== undefined ? { until: f.until } : {}),
     ...(f.held ? { held: true } : {}),
     ...(f.oneDay ? { oneDay: true } : {}),
   };
@@ -958,6 +1092,8 @@ interface ChainState {
   eggs: number[];
   /** The farm the last stop was reached on, for a waiting prestige's eggs. */
   farm: Farm | null;
+  /** The next prestige is at `t` exactly (`Arrival.exact`). */
+  exact?: boolean;
   legs: RouteLeg[];
 }
 
@@ -966,7 +1102,8 @@ interface Step {
   t: number;
   te: number;
   eggs: number[];
-  farm: Farm;
+  farm: Farm | null;
+  exact?: boolean;
   leg: RouteLeg;
 }
 
@@ -1023,7 +1160,11 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
   const { o } = p;
   if (i === 0 && p.firstLegs && !(hours > 0 && !p.firstContinued)) {
     const f = p.firstLegs.find(x => x.to === target && x.continued === p.firstContinued);
-    return f ? { t: f.end, te: f.endTE, eggs: f.delivered, farm: f.farm, leg: firstLeg(f) } : null;
+    if (!f) return null;
+    const leg = firstLeg(f);
+    // Ended at the player's moment: the next prestige is then, the farm laying no more.
+    if (f.until !== undefined) return { t: f.end, te: f.endTE, eggs: f.delivered, farm: null, exact: true, leg };
+    return { t: f.end, te: f.endTE, eggs: f.delivered, farm: f.farm, leg };
   }
   let { t, te, eggs } = s;
   let held = false;
@@ -1044,9 +1185,14 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
       te = Math.max(te, h.te);
     }
   }
+  // The player's TE to prestige at: a wait may not earn the next one.
+  if (i === 1 && hours > 0 && o.forced && 'te' in o.forced && te > s.te) return null;
   if (target <= te) return null;
-  // Not held: the farm lays on until the prestige on the next whole hour (`priceLeg`).
-  const pr = priceLeg(p.table, te, t, eggs, target, o.avoid, farm, o.tableSchedule, o.dates);
+  // Not held: the farm lays on until the prestige on the next whole hour (`priceLeg`). At the
+  // player's moment (`exact`), exactly then.
+  const pr = s.exact
+    ? priceLeg(p.table, te, t, eggs, target, undefined, null, o.tableSchedule, undefined)
+    : priceLeg(p.table, te, t, eggs, target, o.avoid, farm, o.tableSchedule, o.dates);
   if (!pr) return null;
   // Too short to be worth a prestige, unless the route is this one ascension.
   if (tooShort(pr.end - pr.start, o.minLegSeconds) && !(i === 0 && target === o.final)) return null;
@@ -1072,14 +1218,23 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
 function stepChain(p: ChainPricing, s: ChainState, i: number, target: number, hours: number): ChainState | null {
   let step: Step | null | undefined;
   if (p.memo) {
-    const key = `${i === 0}|${p.firstContinued}|${target}|${hours}|${s.t}|${s.te}|${s.eggs.join(',')}|${s.farm?.egg}|${s.farm?.rate}`;
+    const key = `${i === 0}|${p.firstContinued}|${target}|${hours}|${s.t}|${s.te}|${s.eggs.join(',')}|${s.farm?.egg}|${s.farm?.rate}|${s.exact ? 1 : 0}`;
     step = p.memo.get(key);
     if (step === undefined) {
       step = priceStep(p, s, i, target, hours);
       p.memo.set(key, step);
     }
   } else step = priceStep(p, s, i, target, hours);
-  return step && { t: step.t, te: step.te, eggs: step.eggs, farm: step.farm, legs: [...s.legs, step.leg] };
+  return (
+    step && {
+      t: step.t,
+      te: step.te,
+      eggs: step.eggs,
+      farm: step.farm,
+      ...(step.exact ? { exact: true } : {}),
+      legs: [...s.legs, step.leg],
+    }
+  );
 }
 
 const routeOf = (o: FindOptions, chain: number[], s: ChainState): Route => ({
@@ -1115,9 +1270,11 @@ function polishRoute(p: ChainPricing, route: Route, ok: (r: Route) => boolean, h
     best = r;
     return true;
   };
+  // The player's first stop stays where they put it.
+  const first = p.o.forced ? 1 : 0;
   for (let round = 0; round < 20; round++) {
     let improved = false;
-    for (let i = 0; i < best.chain.length - 1; i++) {
+    for (let i = first; i < best.chain.length - 1; i++) {
       for (let d = -2; d <= 2; d++) {
         if (!d) continue;
         const c = [...best.chain];
@@ -1125,7 +1282,7 @@ function polishRoute(p: ChainPricing, route: Route, ok: (r: Route) => boolean, h
         if (tryChain(c)) improved = true;
       }
     }
-    for (let i = 0; i + 1 < best.chain.length - 1; i++) {
+    for (let i = first; i + 1 < best.chain.length - 1; i++) {
       for (const [a, b] of [
         [1, 1],
         [-1, -1],
@@ -1235,7 +1392,7 @@ function raiseStops(
   holds: number[]
 ): { route: Route; holds: number[] } | null {
   const chain = route.chain;
-  for (let i = 0; i + 1 < chain.length; i++) {
+  for (let i = p.o.forced ? 1 : 0; i + 1 < chain.length; i++) {
     const next = route.legs[i + 1];
     const gained = next.waited ? next.from - route.legs[i].endTE : 0;
     for (let d = gained; d >= 1; d--) {
@@ -1270,7 +1427,7 @@ export function polishFound(
   found: FoundRoutes,
   onProgress?: (done: number, of: number) => void
 ): FoundRoutes {
-  const firstLegs = o.cont ? firstLegOptions(table, { ...o, cont: o.cont }) : null;
+  const firstLegs = firstLegsFor(table, o);
   const memo = o.waitForEggs ? new StepMemo() : undefined;
   const total =
     found.byAscensions.filter(r => r).length + (o.deadline !== undefined ? found.byDateByAscensions.filter(r => r).length : 0);
@@ -1318,7 +1475,7 @@ export interface ChainPricer {
 
 /** A `ChainPricer`, its first legs worked out once and its steps shared between chains. */
 export function chainPricer(table: BuildLookup, o: FindOptions, firstContinued: boolean): ChainPricer {
-  const firstLegs = o.cont ? firstLegOptions(table, { ...o, cont: o.cont }) : null;
+  const firstLegs = firstLegsFor(table, o);
   const p: ChainPricing = { table, o, firstLegs, firstContinued, memo: new StepMemo() };
   const ok = (r: Route) => o.deadline === undefined || r.end <= o.deadline;
   return {

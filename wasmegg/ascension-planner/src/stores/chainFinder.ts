@@ -17,9 +17,11 @@ import { canonicalDelivered, EGG_ORDER } from '@/lib/chainFinder/precomputedLeg'
 import {
   type Blocked,
   type FindOptions,
+  type ForcedFirst,
   type FoundRoutes,
   type Route,
   MIN_LEG_SECONDS,
+  nextHour,
   USEFUL_STOP_MAX,
 } from '@/lib/chainFinder/routeFinder';
 import { chainGaps, type SpaceFilter } from '@/lib/chainFinder/chainSpace';
@@ -120,6 +122,11 @@ export interface InstantAnswer {
   timezone: string;
   /** A hypothetical start (a chosen TE and moment), not the save right now. */
   hypothetical: boolean;
+  /** Hypothetical with only a TE or only a date: the save's ascension in progress continued to that
+   *  TE, or until that moment, then a prestige (`FindOptions.forced`). */
+  forced?: ForcedFirst;
+  /** A forced date with no ascension in progress to continue: the first prestige is then, not now. */
+  laterPrestige?: boolean;
   /** The ascension in progress the routes start from (continued, or ended by prestiging now), or null. */
   inProgress: { claimedTE: number; buildStep?: BuildStep | null } | null;
   /** The filter the search ran with (`blockFilters`): the player's dates' key. */
@@ -255,6 +262,11 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
   const hypotheticalStart = ref(Math.ceil(Date.now() / 1000 / 3600) * 3600);
   const hypotheticalTE = ref<number | null>(null);
   const { date: hypotheticalDate, time: hypotheticalTime } = localInputs(hypotheticalStart);
+  /** Which of the hypothetical date and TE are given. Both: a fresh prestige then, at that TE, ignoring
+   *  the save. One: the save's ascension in progress continues until then, or to that TE, and prestiges
+   *  (`forcedKind`). */
+  const hypotheticalUseDate = ref(true);
+  const hypotheticalUseTE = ref(true);
   /** Filter: the numbers of ascensions to show. The search stops at the highest of them, so any lower
    *  count shows without a new search. */
   const ascensionCounts = ref<number[]>(ALL_COUNTS());
@@ -445,9 +457,31 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
   /** Starting from the save right now (needs a save): then the ascension in progress can continue.
    *  Otherwise the start is hypothetical. */
   const fromSave = computed(() => startMode.value === 'now' && saveTE.value !== null);
-  const startTE = computed(() => (fromSave.value ? saveTE.value! : (hypotheticalTE.value ?? saveTE.value ?? 0)));
-  /** When the plan starts: now, or the hypothetical moment. */
-  const startAt = (now: number) => (fromSave.value ? now : hypotheticalStart.value);
+  /** Hypothetical with only a TE or only a date, and a save to continue: the save's ascension in
+   *  progress continues to that TE ('te') or until that moment ('date'), then prestiges. */
+  const forcedKind = computed<'te' | 'date' | null>(() => {
+    if (startMode.value !== 'hypothetical' || saveTE.value === null) return null;
+    if (hypotheticalUseTE.value === hypotheticalUseDate.value) return null;
+    return hypotheticalUseTE.value ? 'te' : 'date';
+  });
+  /** The routes start from the save as it is now: Right now, or a forced first prestige. */
+  const usesSave = computed(() => fromSave.value || forcedKind.value !== null);
+  /** A forced prestige at a date is on its whole hour, where the table's builds start. */
+  const forcedAt = computed(() => nextHour(hypotheticalStart.value));
+  const startTE = computed(() => (usesSave.value ? saveTE.value! : (hypotheticalTE.value ?? saveTE.value ?? 0)));
+  /** When the plan starts: now, or the hypothetical moment. A forced date with no ascension in
+   *  progress to continue starts there, from the save's counts. */
+  const startAt = (now: number) => {
+    if (!usesSave.value) return hypotheticalStart.value;
+    return forcedKind.value === 'date' && !current.value ? forcedAt.value : now;
+  };
+  /** What the search fixes as the first prestige (`FindOptions.forced`), or undefined. */
+  const forced = computed<ForcedFirst | undefined>(() => {
+    if (!current.value) return undefined;
+    if (forcedKind.value === 'te' && hypotheticalTE.value !== null) return { te: hypotheticalTE.value };
+    if (forcedKind.value === 'date') return { at: forcedAt.value };
+    return undefined;
+  });
 
   let worker: Worker | null = null;
   let nextRequestId = 0;
@@ -699,8 +733,10 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     const te = startTE.value;
     if (!h) return '';
     if (!ascensionCounts.value.length) return 'Pick at least one number of ascensions in Filters.';
+    const forcedProblem = forcedStartProblem(h);
+    if (forcedProblem) return forcedProblem;
     // Continuing needs no table row at the start TE; a prestige does.
-    const canContinue = fromSave.value && !!current.value;
+    const canContinue = usesSave.value && !!current.value;
     const row = rowFor(te);
     if (!Number.isInteger(te) || (!canContinue && (row < h.from || row > h.to)))
       return row === te
@@ -715,9 +751,40 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     if (mode.value === 'te' && !(Number.isInteger(targetTE.value) && targetTE.value > te && targetTE.value <= MAX_TE))
       return `Pick a target TE above ${te}, up to ${MAX_TE}.`;
     if (mode.value === 'date' && !(deadline.value > startAt(Date.now() / 1000)))
-      return fromSave.value ? 'Pick a date in the future.' : 'Pick a date after the hypothetical start.';
+      return usesSave.value ? 'Pick a date in the future.' : 'Pick a date after the hypothetical start.';
+    if (mode.value === 'date' && forcedKind.value === 'date' && !(deadline.value > forcedAt.value))
+      return 'Pick a target date after your prestige.';
     return '';
   });
+
+  /** What's wrong with Hypothetical's date and TE choice (`hypotheticalUseDate`/`UseTE`), or ''. */
+  function forcedStartProblem(h: TableHeader): string {
+    // Hypothetical is also what shows with no save, whatever `startMode` says.
+    if (fromSave.value) return '';
+    if (!hypotheticalUseDate.value && !hypotheticalUseTE.value) return 'Pick a prestige date, a TE, or both.';
+    if (saveTE.value === null)
+      return hypotheticalUseDate.value && hypotheticalUseTE.value
+        ? ''
+        : 'Without a save there is no ascension to continue: give both a date and a TE.';
+    const now = Date.now() / 1000;
+    if (forcedKind.value === 'date' && !(forcedAt.value > now)) return 'Pick a prestige date in the future.';
+    if (forcedKind.value !== 'te') return '';
+    const at = hypotheticalTE.value;
+    if (at === null || !Number.isInteger(at) || at <= saveTE.value)
+      return `Pick a TE above your current ${saveTE.value} to prestige at.`;
+    if (!current.value) return `Your save has no ascension in progress to continue to ${at} TE.`;
+    if (mode.value === 'te' && Number.isInteger(targetTE.value) && targetTE.value < at)
+      return `Pick a target TE at or above ${at}, the TE you prestige at.`;
+    // The prestige there needs the table's row, unless the route ends there.
+    const row = rowFor(at);
+    if ((mode.value === 'date' || at < targetTE.value) && (row < h.from || row > h.to))
+      return (
+        `The table covers start TEs ${h.from}–${h.to}, so it can't plan a prestige at ${at} TE` +
+        (row === at ? '.' : ` (read as row ${row} with your earnings artifacts).`) +
+        ' Extend it in the Table Builder.'
+      );
+    return '';
+  }
 
   /**
    * What a table built over part of the start TEs (the Table Builder's lowest and highest) leaves out of
@@ -793,9 +860,10 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     if (asOf !== account || tableStatus.value !== 'ready' || problem.value) return;
     const now = Math.floor(Date.now() / 1000);
     // The catch-up runs to the moment the search starts from.
-    if (fromSave.value) detect(now);
+    if (usesSave.value) detect(now);
     const te = startTE.value;
-    const cont = fromSave.value ? (current.value?.build ?? null) : null;
+    const cont = usesSave.value ? (current.value?.build ?? null) : null;
+    const forcedFirst = cont ? forced.value : undefined;
     // A part-done build continues as the rest of that build, simulated from the same moment.
     let contBuilds: BuildParams[] | null = null;
     const continueBuild = cont ? current.value?.continueBuild : null;
@@ -818,7 +886,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     }
     // The save's real counts only when starting from the save's own TE; a typed start TE uses the
     // table's canonical share.
-    const delivered = fromSave.value ? saveDelivered.value : null;
+    const delivered = usesSave.value ? saveDelivered.value : null;
     const asked: Omit<InstantAnswer, 'found' | 'ms' | 'options'> = {
       ...(header.value?.availability ? { tableWeek: header.value.availability } : {}),
       mode: mode.value,
@@ -827,7 +895,9 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       final: mode.value === 'date' ? MAX_TE : targetTE.value,
       ...(mode.value === 'date' ? { deadline: deadline.value } : {}),
       timezone: timezone.value,
-      hypothetical: !fromSave.value,
+      hypothetical: !usesSave.value,
+      ...(forcedFirst ? { forced: forcedFirst } : {}),
+      ...(forcedKind.value === 'date' && !cont ? { laterPrestige: true } : {}),
       inProgress:
         cont && current.value ? { claimedTE: current.value.claimedTE, buildStep: current.value.buildStep } : null,
       blocks: blockFilters.value,
@@ -849,6 +919,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       ...(asked.deadline !== undefined ? { deadline: asked.deadline } : {}),
       ...(delivered ? { startDelivered: [...delivered] } : {}),
       ...(cont ? { cont: { ...cont, delivered: [...cont.delivered] } } : {}),
+      ...(forcedFirst ? { forced: { ...forcedFirst } } : {}),
       ...(contBuilds?.length ? { contBuilds } : {}),
       ...(avoid.length ? { avoid } : {}),
       ...(dateSpans.length ? { dates: dateSpans } : {}),
@@ -1037,6 +1108,11 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     hypotheticalTE,
     hypotheticalDate,
     hypotheticalTime,
+    hypotheticalUseDate,
+    hypotheticalUseTE,
+    forcedKind,
+    forcedAt,
+    usesSave,
     ascensionCounts,
     avoidChanged,
     waitForEggs,

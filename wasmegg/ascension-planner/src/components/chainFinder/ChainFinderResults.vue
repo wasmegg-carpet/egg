@@ -166,7 +166,7 @@
                     <span v-if="!leg.continued && (leg.held || i === 0)" class="block">
                       <template v-if="i === 0 && endsInProgress(route)">the fresh build</template>
                       <template v-else-if="leg.held">prestige waited until a build fit your week and dates</template>
-                      <template v-else-if="i === 0">{{ answer.hypothetical ? 'prestige' : 'prestige now' }}</template>
+                      <template v-else-if="i === 0">{{ prestigeWord }}</template>
                     </span>
                   </span>
                 </li>
@@ -285,6 +285,8 @@ function openInAutoPlanner(r: Route) {
 }
 
 /** Prestiging now ends the ascension in progress: that is an ascension of its own (routeFinder.ts). */
+/** The first prestige: now, unless the start is hypothetical or a forced date's. */
+const prestigeWord = computed(() => (props.answer.hypothetical || props.answer.laterPrestige ? 'prestige' : 'prestige now'));
 const endsInProgress = (r: Route) => !!props.answer.inProgress && !r.legs[0].continued;
 /** Ascensions, the one in progress counted (continuing it, or ending it now). */
 const count = (r: Route) => r.legs.length + (endsInProgress(r) ? 1 : 0);
@@ -306,9 +308,11 @@ function firstStepText(r: Route): string {
   if (l.waited)
     return `keep your current farm laying until ${wait(l)} after reaching ${l.from} TE, then prestige (the build starts ${show(l.start)}).`;
   if (l.held) return `prestige once a build fits your week and dates (the build starts ${show(l.start)}).`;
+  if (l.continued && l.until !== undefined)
+    return `continue your current ascension${continuedBuild(l)} until ${show(l.until)} (${l.to} TE by then), then prestige.`;
   return l.continued
     ? `continue your current ascension${continuedBuild(l)} to ${l.to} TE (${show(l.end)})${r.legs.length > 1 ? ', then prestige' : ''}.`
-    : `${props.answer.hypothetical ? 'prestige' : 'prestige now'} (the build starts ${show(l.start)}).`;
+    : `${prestigeWord.value} (the build starts ${show(l.start)}).`;
 }
 /**
  * The route as TEs. With an ascension in progress it starts at the TE claimed: straight to the first

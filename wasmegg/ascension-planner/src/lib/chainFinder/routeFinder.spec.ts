@@ -14,6 +14,7 @@ import {
   CONTINUE_MAX_SECONDS,
   findRoutes,
   firstLegOptions,
+  forcedFirstLeg,
   holdArrival,
   lastTE,
   MAX_WAIT_HOURS,
@@ -376,5 +377,68 @@ describe('chain finder', () => {
       expect(r.end).toBeLessThanOrEqual(deadline);
       expect(lastTE(r)).toBeLessThanOrEqual(lastTE(found.byDate!));
     }
+  });
+});
+
+describe('a first prestige the player fixed (Hypothetical with only a TE or a date)', () => {
+  const s = pt('2026-10-20', '08:13');
+  const cont = inProgress(300, 0.5, 3e16);
+  const base = { startTE: 300, start: s, final: 490, maxAscensions: 6, startDelivered: cont.delivered, cont, contEgg: 2 };
+  const routes = (f: FoundRoutes) => f.byAscensions.filter((r): r is Route => r !== null);
+
+  it('continues to the TE, then prestiges there, its stop never polished away', () => {
+    const found = search({ ...base, forced: { te: 310 } });
+    expect(routes(found).length).toBeGreaterThan(1);
+    for (const r of routes(found)) {
+      expect(r.legs[0].continued).toBe(true);
+      expect(r.chain[0]).toBe(310);
+    }
+    // Free, the search would pick other first stops.
+    expect(routes(search(base)).some(r => r.chain[0] !== 310)).toBe(true);
+  }, 60_000);
+
+  it('lets that prestige wait for eggs, but not long enough to earn the next TE', () => {
+    const found = search({ ...base, forced: { te: 310 }, waitForEggs: true });
+    for (const r of routes(found)) {
+      expect(r.chain[0]).toBe(310);
+      if (r.legs.length > 1) expect(r.legs[1].from).toBe(r.legs[0].endTE);
+    }
+  }, 120_000);
+
+  it('continues to a TE however long it takes', () => {
+    const slow = inProgress(226, 0.02, 1e15);
+    const f = forcedFirstLeg({ ...base, startTE: 226, startDelivered: slow.delivered, cont: slow, forced: { te: 300 } });
+    expect(f).not.toBeNull();
+    expect(f!.end - s).toBeGreaterThan(CONTINUE_MAX_SECONDS);
+  });
+
+  it('continues until the date, then prestiges exactly then, blocked hours or not', () => {
+    const at = nextHour(s) + 30 * 86400;
+    const leg = forcedFirstLeg({ ...base, forced: { at } })!;
+    expect(leg.until).toBe(at);
+    expect(leg.end).toBe(at);
+    expect(leg.to).toBe(leg.delivered.reduce((n, d) => n + countTEThresholdsPassed(d), 0));
+    // At least as far as continuing reaches by then.
+    const reached = firstLegOptions(table.lookup, base).filter(f => f.continued && f.end <= at);
+    expect(leg.to).toBeGreaterThanOrEqual(Math.max(...reached.map(f => f.to)));
+
+    const avoid = mergeBlocked([[at - 3600, at + 6 * 3600]]);
+    for (const extra of [{}, { avoid }, { avoid, waitForEggs: true }]) {
+      const found = search({ ...base, ...extra, forced: { at } });
+      expect(routes(found).length).toBeGreaterThan(1);
+      for (const r of routes(found)) {
+        expect(r.legs[0].until).toBe(at);
+        expect(r.legs[0].end).toBe(at);
+        if (r.legs.length > 1) expect(r.legs[1].start).toBe(at);
+      }
+    }
+  }, 120_000);
+
+  it('needs no prestige when continuing reaches the target before the date', () => {
+    const at = s + 50 * 365 * 86400;
+    const leg = forcedFirstLeg({ ...base, forced: { at } })!;
+    expect(leg.to).toBe(490);
+    expect(leg.until).toBeUndefined();
+    expect(leg.end).toBeLessThan(at);
   });
 });

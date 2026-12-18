@@ -133,26 +133,61 @@
 
         <div v-else class="space-y-2 text-xs text-slate-600">
           <div class="flex flex-col md:flex-row md:flex-wrap md:items-center gap-2">
-            <DateTimeZonePicker
-              v-model:date="store.hypotheticalDate"
-              v-model:time="store.hypotheticalTime"
-              v-model:timezone="store.timezone"
-            />
+            <label class="flex cursor-pointer items-center gap-2 font-bold text-slate-700">
+              <input v-model="store.hypotheticalUseDate" type="checkbox" class="h-4 w-4 accent-emerald-600" />
+              Prestige on
+            </label>
+            <div :class="{ 'opacity-40': !store.hypotheticalUseDate }">
+              <DateTimeZonePicker
+                v-model:date="store.hypotheticalDate"
+                v-model:time="store.hypotheticalTime"
+                v-model:timezone="store.timezone"
+              />
+            </div>
           </div>
-          <label class="block">
-            Prestige at
+          <div class="flex items-center gap-2">
+            <label class="flex cursor-pointer items-center gap-2 font-bold text-slate-700">
+              <input v-model="store.hypotheticalUseTE" type="checkbox" class="h-4 w-4 accent-emerald-600" />
+              Prestige at
+            </label>
             <input
               v-model.number="hypotheticalTE"
               type="number"
-              :min="store.header?.from"
-              :max="store.header?.to"
-              class="input-premium mx-1 w-28 text-sm font-mono-premium font-bold text-slate-900 py-2.5 px-4"
+              :min="store.forcedKind === 'te' ? (store.saveTE ?? 0) + 1 : store.header?.from"
+              :max="store.forcedKind === 'te' ? undefined : store.header?.to"
+              :disabled="!store.hypotheticalUseTE"
+              class="input-premium w-28 text-sm font-mono-premium font-bold text-slate-900 py-2.5 px-4 disabled:opacity-40"
             />
             TE
-          </label>
+          </div>
           <p class="text-[11px] text-slate-400">
-            Ignores your save: a fresh prestige on the first whole hour from then, with each egg's count exactly on its
-            last threshold.
+            <template v-if="store.forcedKind === 'te'">
+              Continues your current ascension<template v-if="store.current?.buildStep">
+                (finishing its build from {{ store.current.buildStep }})</template
+              >
+              to {{ store.hypotheticalTE ?? '…' }} TE, however long that takes, then prestiges.
+              <template v-if="store.waitForEggs">
+                The prestige may wait for a better hour, but not long enough to earn the next TE.
+              </template>
+            </template>
+            <template v-else-if="store.forcedKind === 'date'">
+              <template v-if="store.current">
+                Continues your current ascension<template v-if="store.current.buildStep">
+                  (finishing its build from {{ store.current.buildStep }})</template
+                >
+                until {{ showTime(store.forcedAt) }}, then prestiges with whatever TE it has by then.
+              </template>
+              <template v-else>
+                No ascension in progress in your save, so every route starts with a prestige at
+                {{ showTime(store.forcedAt) }} from your save's {{ store.saveTE }} TE.
+              </template>
+              Blocked hours and dates don't move it.
+            </template>
+            <template v-else-if="store.hypotheticalUseDate && store.hypotheticalUseTE">
+              Ignores your save: a fresh prestige on the first whole hour from then, with each egg's count exactly on
+              its last threshold. Untick one to continue your save's current ascension to that TE, or until that date,
+              instead.
+            </template>
           </p>
         </div>
       </section>
@@ -392,7 +427,7 @@ const startMode = computed({
 });
 /** The hypothetical TE, shown as the save's until one is typed. */
 const hypotheticalTE = computed({
-  get: () => store.startTE,
+  get: () => store.hypotheticalTE ?? store.startTE,
   set: (v: number) => (store.hypotheticalTE = Number.isFinite(v) ? v : null),
 });
 
