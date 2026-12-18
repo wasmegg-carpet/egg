@@ -60,7 +60,7 @@ describe('extendProblems', () => {
     expect(extendProblems({ ...header(), cteBonus: 1 }, MAXED_DELIVERY, false)).toEqual([
       "Its earnings artifacts aren't the maxed set.",
     ]);
-    expect(extendProblems({ ...header(), stones: {} }, MAXED_DELIVERY, false)).toEqual(["Its stones aren't the maxed pool."]);
+    expect(extendProblems({ ...header(), stones: {} }, MAXED_DELIVERY, false)).toEqual(["Its stones aren't the perfect pool."]);
     expect(extendProblems({ ...header(), fake: true }, MAXED_DELIVERY, false)).toEqual([
       'Some of its rows are filled in from others, not simulated.',
     ]);

@@ -242,6 +242,12 @@
         {{ store.progress.stage === 'waits' ? 'Finding prestiges worth waiting for…' : 'Finding routes…' }}
       </span>
       <span v-else-if="store.problem" class="text-xs text-amber-700">{{ store.problem }}</span>
+      <span v-else-if="store.storeStonesImperfect" class="text-xs font-bold text-red-700">
+        ⚠ This store table wasn't built on perfect stones (see below)
+      </span>
+      <span v-else-if="store.stoneComparison" class="text-xs text-amber-700">
+        Your delivery stones differ from this table's (see below)
+      </span>
     </div>
 
     <div class="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
@@ -270,6 +276,57 @@
     <CustomTablePanel />
     <p v-if="store.tableNote" class="mt-2 text-[11px] text-amber-700">{{ store.tableNote }}</p>
     <p v-for="w in store.rangeWarnings" :key="w" class="mt-2 text-[11px] text-amber-700">{{ w }}</p>
+
+    <div
+      v-if="store.tableStatus === 'ready' && store.storeStonesImperfect"
+      class="mt-3 rounded-xl border-2 border-red-300 bg-red-50 p-3 text-xs text-red-800"
+      role="alert"
+    >
+      <div class="font-black uppercase tracking-wider text-[11px]">
+        ⚠ This store table wasn't built on perfect stones
+      </div>
+      <p class="mt-1">
+        Store tables should have 12 T4 tachyon and 12 T4 quantum stones. This one has tachyon
+        {{ familyStonesText(stoneTable, 'tachyon') }} and quantum {{ familyStonesText(stoneTable, 'quantum') }}, so it
+        may not match what you'd expect from the store. You can still search with it; please report it.
+      </p>
+    </div>
+
+    <div
+      v-if="store.tableStatus === 'ready' && store.stoneComparison"
+      class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"
+    >
+      <div class="font-bold">Your delivery stones aren't this table's, so its routes may not be realistic</div>
+      <p class="mt-1">
+        <template v-if="rateGap !== null">
+          At the research its builds wait with, your stones give this table's delivery artifacts
+          {{ formatNumber(store.stoneComparison.mineRate! * 3600) }}/hr against its
+          {{ formatNumber(store.stoneComparison.tableRate! * 3600) }}/hr ({{ rateGap > 0 ? '+' : ''
+          }}{{ rateGap.toFixed(1) }}%), so the routes are likely
+          {{ rateGap < 0 ? 'faster than you can do' : 'slower than you can do' }}.
+        </template>
+        Chain Finder doesn't correct for this.
+        <template v-if="store.stoneComparison.mine.tachyon[4] + store.stoneComparison.mine.quantum[4] < 24">
+          A table built on your own stones (Table Builder, "My save's best") would fit.
+        </template>
+      </p>
+      <table class="mt-2 text-[11px]">
+        <thead>
+          <tr class="text-left text-amber-700">
+            <th class="pr-4 font-bold"></th>
+            <th class="pr-4 font-bold">Your best 12</th>
+            <th class="font-bold">This table</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="f in deliveryStoneFamilies" :key="f">
+            <td class="pr-4 font-bold capitalize">{{ f }}</td>
+            <td class="pr-4 font-mono-premium">{{ familyStonesText(store.stoneComparison.mine, f) }}</td>
+            <td class="font-mono-premium">{{ familyStonesText(store.stoneComparison.table, f) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
     <div
       v-if="store.tableStatus === 'ready' && store.headerWarnings.length"
@@ -333,6 +390,7 @@ import {
 } from '@/stores/chainFinder';
 import { useInitialStateStore } from '@/stores/initialState';
 import { formatDuration, formatNumber } from '@/lib/format';
+import { DELIVERY_STONE_FAMILIES, familyStonesText, headerDeliveryStones } from '@/buildTable/stones';
 import { iconURL } from 'lib';
 import { getArtifact } from '@/lib/artifacts';
 import { rarityTint } from 'lib/planners/artifacts/display';
@@ -417,6 +475,14 @@ const targetModes: { id: ChainFinderTargetMode; label: string }[] = [
   { id: 'date', label: 'By a date' },
 ];
 /** Right now needs a save; without one the start is hypothetical. */
+const deliveryStoneFamilies = DELIVERY_STONE_FAMILIES;
+/** The loaded table's tachyon and quantum (perfect when its header predates them). */
+const stoneTable = computed(() => headerDeliveryStones(store.header?.stones));
+/** Your stones' delivery rate against the table's, in percent; null without both. */
+const rateGap = computed(() => {
+  const c = store.stoneComparison;
+  return c && c.mineRate !== null && c.tableRate ? (c.mineRate / c.tableRate - 1) * 100 : null;
+});
 const startModes = computed<{ id: StartMode; label: string; disabled?: boolean }[]>(() => [
   { id: 'now', label: 'Right now', disabled: store.saveTE === null },
   { id: 'hypothetical', label: 'Hypothetical' },

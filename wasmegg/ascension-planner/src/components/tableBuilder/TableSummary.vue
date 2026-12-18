@@ -32,6 +32,27 @@
       </div>
     </div>
 
+    <div
+      v-if="imperfect.length"
+      class="rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 text-xs text-red-800"
+      role="alert"
+    >
+      <p class="font-black uppercase tracking-wider text-[11px]">
+        ⚠ {{ imperfect.length }} store table{{ imperfect.length === 1 ? " wasn't" : "s weren't" }} built on perfect
+        stones
+      </p>
+      <p class="mt-1">
+        Store tables should have 12 T4 tachyon and 12 T4 quantum stones. Chain Finder warns anyone who uses
+        {{ imperfect.length === 1 ? 'it' : 'them' }} that the routes are off. Rebuild on perfect stones and upload
+        again:
+      </p>
+      <ul class="mt-1 list-disc pl-5">
+        <li v-for="row in imperfect" :key="row.key">
+          {{ row.entry?.name }}: tachyon {{ row.stones!.tachyon }}, quantum {{ row.stones!.quantum }}
+        </li>
+      </ul>
+    </div>
+
     <p v-if="!collapsed" class="text-[11px] text-slate-400">
       Tables cover start TE {{ TABLE_BUILDER_TE_FROM }}–{{ TABLE_BUILDER_TE_TO }} unless a range is shown.
     </p>
@@ -56,6 +77,12 @@
           </span>
         </span>
         <span class="flex-1 min-w-0 truncate text-[11px]" :class="statusClass[row.status]">{{ row.text }}</span>
+        <span
+          v-if="row.stones"
+          class="shrink-0 rounded-md bg-red-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-red-700"
+          :title="`Not perfect stones: tachyon ${row.stones.tachyon}, quantum ${row.stones.quantum}`"
+          >⚠ Stones</span
+        >
         <span v-if="row.range" class="shrink-0 text-[10px] font-mono-premium text-slate-500" title="Start TEs covered">{{
           row.range
         }}</span>
@@ -98,6 +125,7 @@ import { rarityTint } from 'lib/planners/artifacts/display';
 import { getArtifact } from '@/lib/artifacts';
 import type { ArtifactOption } from '@/lib/artifacts/types';
 import { changesBehind } from '@/lib/tableBuilder/existingTable';
+import { familyStonesText, headerDeliveryStones, isPerfectDeliveryStones } from '@/buildTable/stones';
 import { TABLE_BUILDER_DELIVERY_FAMILIES } from '@/lib/tableBuilder/deliveryArtifacts';
 import { TABLE_BUILDER_TE_FROM, TABLE_BUILDER_TE_TO, useTableBuilderStore } from '@/stores/tableBuilder';
 
@@ -133,7 +161,13 @@ const rows = computed(() => {
   return store.allTables.map(({ selection, table }) => {
     const behind = table ? changesBehind(table) : 0;
     const status: Status = !table ? 'missing' : behind ? 'behind' : 'current';
+    const stones = table ? headerDeliveryStones(table.header.stones) : null;
     return {
+      /** The table's tachyon and quantum, when they aren't perfect; else null. */
+      stones:
+        stones && !isPerfectDeliveryStones(stones)
+          ? { tachyon: familyStonesText(stones, 'tachyon'), quantum: familyStonesText(stones, 'quantum') }
+          : null,
       key: TABLE_BUILDER_DELIVERY_FAMILIES.map(f => selection[f]).join(','),
       selection,
       selected: TABLE_BUILDER_DELIVERY_FAMILIES.every(f => selection[f] === picked[f]),
@@ -155,6 +189,9 @@ const rows = computed(() => {
     };
   });
 });
+
+/** Store tables not built on perfect stones: the store should only have perfect ones. */
+const imperfect = computed(() => rows.value.filter(r => r.stones));
 
 const counts = computed(() => ({
   current: rows.value.filter(r => r.status === 'current').length,

@@ -8,6 +8,7 @@
  * already built (extendTable.ts): its cells go into the file unchanged, beside the new ones.
  */
 import type { TableAvailability } from '@/buildTable/availability';
+import type { DeliveryStones } from '@/buildTable/stones';
 import { REFERENCE_WEEK, WEEK_HOURS } from '@/buildTable/cell';
 import { tableGear } from '@/buildTable/header';
 import { maxedContext } from '@/buildTable/maxedAccount';
@@ -30,6 +31,9 @@ export interface TableBuildOptions {
   /** The player's weekly availability (buildTable/availability.ts): cells are simulated with it and the
    *  header records it. Absent: always available. */
   availability?: TableAvailability;
+  /** Tachyon and quantum stones to build on instead of perfect ones (buildTable/stones.ts); the header
+   *  records them. */
+  deliveryStones?: DeliveryStones;
   /** Start TEs to build. The file spans their min..max (and `keep`'s); TEs in between are left empty. */
   tes: number[];
   /** Cells of a table already built, for start TEs not in `tes`, packed in as they are. */
@@ -97,7 +101,14 @@ export function runTableBuild(options: TableBuildOptions): Promise<TableBuildRes
     const t0 = performance.now();
     const builtAt = new Date().toISOString();
     const deferForEarnings = options.deferForEarnings ?? false;
-    const pool = new TableBuilderWorkerPool(options.workers, options.deliveryIds, deferForEarnings, options.availability);
+    const pool = new TableBuilderWorkerPool(
+      options.workers,
+      options.deliveryIds,
+      deferForEarnings,
+      options.availability,
+      options.deliveryStones
+    );
+    const context = () => maxedContext(options.deliveryIds, deferForEarnings, options.deliveryStones);
     const pending = [...tes];
     const jobs: TeJob[] = [];
     const active = new Set<TeJob>();
@@ -142,7 +153,7 @@ export function runTableBuild(options: TableBuildOptions): Promise<TableBuildRes
       pool.terminate();
       const toError = (err: unknown) => (err instanceof Error ? err : new Error(String(err)));
       try {
-        const packed = pack(jobs, options.keep ?? [], k3, maxedContext(options.deliveryIds, deferForEarnings), builtAt, options.availability);
+        const packed = pack(jobs, options.keep ?? [], k3, context(), builtAt, options.availability);
         gzipBytes(packed.bytes).then(
           gzipped => resolve({ ...packed, gzipped, elapsedMs: performance.now() - t0 }),
           err => reject(toError(err))
@@ -167,7 +178,7 @@ export function runTableBuild(options: TableBuildOptions): Promise<TableBuildRes
           jobs.filter(j => j.cells.size === WEEK_HOURS && inRun(j.te)),
           keep.filter(c => inRun(c.te)),
           k3!,
-          maxedContext(options.deliveryIds, deferForEarnings),
+          context(),
           builtAt,
           options.availability
         );

@@ -103,8 +103,18 @@ export function tableHeaderWarnings(header: Record<string, unknown>): string[] {
   const expected = tableGear(maxedContext());
   if (Array.isArray(header.earnings) && !sameIds(header.earnings, expected.earnings))
     warnings.push(`Earnings set is ${labels(header.earnings)}, not the maxed ${labels(expected.earnings)}.`);
-  if (header.stones !== undefined && !sameStones(header.stones, expected.stones))
-    warnings.push(`Stones are ${stonesText(header.stones)}, not ${stonesText(expected.stones)}.`);
+  // Tachyon and quantum may be a save's own (buildTable/stones.ts): Chain Finder compares those itself.
+  const earningsStones = (stones: unknown) =>
+    stones && typeof stones === 'object'
+      ? Object.fromEntries(Object.entries(stones).filter(([id]) => /^(lunar|shell)-stone-/.test(id)))
+      : stones;
+  if (
+    header.stones !== undefined &&
+    !sameStones(earningsStones(header.stones), earningsStones(expected.stones) as Record<string, number>)
+  )
+    warnings.push(
+      `Lunar and shell stones are ${stonesText(earningsStones(header.stones))}, not ${stonesText(earningsStones(expected.stones))}.`
+    );
   if (Array.isArray(header.delivery)) {
     const unknownIds = header.delivery.filter(id => !getArtifact(String(id)));
     if (unknownIds.length) warnings.push(`Unknown delivery artifact ids: ${unknownIds.join(', ')}.`);

@@ -5,10 +5,27 @@
  */
 import type { K3Record, Task, TaskResult } from '@/buildTable/task';
 import type { TableAvailability } from '@/buildTable/availability';
+import type { DeliveryStones } from '@/buildTable/stones';
 
 export type TableBuilderWorkerRequest =
-  | { kind: 'cell'; requestId: number; deliveryIds: string[]; deferForEarnings: boolean; availability?: TableAvailability; task: Task }
-  | { kind: 'k3'; requestId: number; deliveryIds: string[]; deferForEarnings: boolean; availability?: TableAvailability };
+  | {
+      kind: 'cell';
+      requestId: number;
+      deliveryIds: string[];
+      deferForEarnings: boolean;
+      availability?: TableAvailability;
+      /** Tachyon and quantum stones other than perfect (buildTable/stones.ts). */
+      deliveryStones?: DeliveryStones;
+      task: Task;
+    }
+  | {
+      kind: 'k3';
+      requestId: number;
+      deliveryIds: string[];
+      deferForEarnings: boolean;
+      availability?: TableAvailability;
+      deliveryStones?: DeliveryStones;
+    };
 
 export type TableBuilderWorkerResponse =
   | { type: 'cell'; requestId: number; result: TaskResult }

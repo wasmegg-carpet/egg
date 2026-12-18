@@ -10,6 +10,7 @@
  * so no work is lost or redone.
  */
 import type { TableAvailability } from '@/buildTable/availability';
+import type { DeliveryStones } from '@/buildTable/stones';
 import type { K3Record, Task, TaskResult } from '@/buildTable/task';
 import type { TableBuilderWorkerRequest, TableBuilderWorkerResponse } from '@/workers/tableBuilder.protocol';
 
@@ -39,7 +40,8 @@ export class TableBuilderWorkerPool {
     size: number,
     private readonly deliveryIds: string[],
     private readonly deferForEarnings: boolean,
-    private readonly availability?: TableAvailability
+    private readonly availability?: TableAvailability,
+    private readonly deliveryStones?: DeliveryStones
   ) {
     this.slots = Array.from({ length: Math.max(1, size) }, () => this.spawn());
   }
@@ -128,8 +130,8 @@ export class TableBuilderWorkerPool {
   private submit(request: Request, handler: Handler): void {
     if (this.terminated) return;
     const requestId = ++this.nextRequestId;
-    const { deliveryIds, deferForEarnings, availability } = this;
-    const extra = availability ? { availability } : {};
+    const { deliveryIds, deferForEarnings, availability, deliveryStones } = this;
+    const extra = { ...(availability ? { availability } : {}), ...(deliveryStones ? { deliveryStones } : {}) };
     const message: TableBuilderWorkerRequest =
       request.kind === 'cell'
         ? { kind: 'cell', requestId, deliveryIds, deferForEarnings, ...extra, task: { ...request.task, id: requestId } }

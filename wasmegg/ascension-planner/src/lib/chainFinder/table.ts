@@ -41,6 +41,9 @@ export interface TableHeader {
   delivery?: string[];
   /** 8 hex of the delivery set: the store's `delivery-<key>.bin.gz` alias names it. */
   deliveryKey?: string;
+  /** The stone pool by stone id (`tachyon-stone-4: 12`); absent in tables from before it, all built on
+   *  perfect stones (buildTable/stones.ts `headerDeliveryStones`). */
+  stones?: Record<string, number>;
   /** The research a build waits with and the table's delivery set there (the builder's k3 record):
    *  a player's peak delivery rate is compared with the table's at that research. */
   k3?: {
@@ -69,7 +72,6 @@ export interface TableHeader {
   fake?: boolean;
   /** Who built it and with what: provenance, not a stamp. */
   builtWith?: string;
-  stones?: Record<string, number>;
 }
 
 export interface Table {

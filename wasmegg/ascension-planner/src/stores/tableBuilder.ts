@@ -33,6 +33,13 @@ import type { TableHeader } from '@/lib/chainFinder/table';
 import { USEFUL_STOP_MAX } from '@/lib/chainFinder/routeFinder';
 import { saveTableRow } from '@/lib/chainFinder/earningsShift';
 import { useInitialStateStore } from '@/stores/initialState';
+import { stonePoolFromBackup } from '@/auto/loadout';
+import {
+  bestDeliveryStones,
+  deliveryStonesKey,
+  isPerfectDeliveryStones,
+  type DeliveryStones,
+} from '@/buildTable/stones';
 
 /** The start TEs a table covers by default: the CLI's with `--to 489` (490 is the last target, not a start). */
 export const TABLE_BUILDER_TE_FROM = 120;
@@ -162,7 +169,15 @@ export const useTableBuilderStore = defineStore('tableBuilder', () => {
   /** Why `base` can't be extended; empty when it can (or there's none). */
   const baseProblems = computed(() => {
     const b = base.value;
-    return b ? extendProblems(baseHeader(b), tableBuilderDeliveryIds(deliverySelection.value), siloMode.value, availability.value) : [];
+    return b
+      ? extendProblems(
+          baseHeader(b),
+          tableBuilderDeliveryIds(deliverySelection.value),
+          siloMode.value,
+          availability.value,
+          deliveryStones.value
+        )
+      : [];
   });
 
   /** Whether the lowest and highest start TEs are whole numbers in range, lowest ≤ highest: the inputs
@@ -181,6 +196,19 @@ export const useTableBuilderStore = defineStore('tableBuilder', () => {
   const saveRow = computed(() =>
     initialState.hasData && initialState.rawBackup ? saveTableRow(initialState.rawBackup) : null
   );
+
+  /** 'perfect': 12 T4 tachyon and quantum, what the store's tables are built on. 'save': the loaded
+   *  save's best 12 of each (buildTable/stones.ts), for a table of the player's own. */
+  const stonesMode = ref<'perfect' | 'save'>('perfect');
+  /** The loaded save's best 12 tachyon and quantum stones, or null without a save. */
+  const saveDeliveryStones = computed<DeliveryStones | null>(() =>
+    initialState.hasData && initialState.rawBackup ? bestDeliveryStones(stonePoolFromBackup(initialState.rawBackup)) : null
+  );
+  /** The stones a build uses when they aren't perfect, else undefined (the build's default). */
+  const deliveryStones = computed<DeliveryStones | undefined>(() => {
+    const mine = saveDeliveryStones.value;
+    return stonesMode.value === 'save' && mine && !isPerfectDeliveryStones(mine) ? mine : undefined;
+  });
 
   /** The start TEs a build would simulate now, and the base range it keeps (null: none). */
   const plan = computed(() => {
@@ -247,6 +275,7 @@ export const useTableBuilderStore = defineStore('tableBuilder', () => {
     const silo = siloMode.value;
     // Fixed for the whole build, like the delivery set: editing the schedule meanwhile doesn't touch it.
     const avail = availability.value;
+    const stones = deliveryStones.value;
     const deliveryIds = tableBuilderDeliveryIds(selection);
     const choice = baseProblems.value.length ? null : base.value;
     if (!rangeValid.value) return;
@@ -267,7 +296,7 @@ export const useTableBuilderStore = defineStore('tableBuilder', () => {
         const read = await readTableFile(await fetchTableBytes(tableUrl(choice.entry.name)));
         if (signal.aborted) throw new DOMException('Table build cancelled', 'AbortError');
         // The store may have replaced it since its header was read: check the file as it came.
-        const problems = extendProblems(read.header, deliveryIds, silo, avail);
+        const problems = extendProblems(read.header, deliveryIds, silo, avail, stones);
         if (problems.length) throw new Error(`the stored table can't be extended: ${problems.join(' ')}`);
         keep = { name: choice.entry.name, source: 'store', ...read };
       }
@@ -278,6 +307,7 @@ export const useTableBuilderStore = defineStore('tableBuilder', () => {
         deliveryIds,
         deferForEarnings: silo,
         ...(avail ? { availability: avail } : {}),
+        ...(stones ? { deliveryStones: stones } : {}),
         tes,
         keep: keep?.cells,
         workers: workerCount.value,
@@ -285,7 +315,9 @@ export const useTableBuilderStore = defineStore('tableBuilder', () => {
         onProgress: p => (progress.value = p),
         signal,
       });
-      const tag = `${deliverySelectionTag(selection)}${silo ? '-silo' : ''}${avail ? `-avail${availabilityKey(avail)}` : ''}`;
+      const tag =
+        `${deliverySelectionTag(selection)}${silo ? '-silo' : ''}${avail ? `-avail${availabilityKey(avail)}` : ''}` +
+        (stones ? `-stones-${deliveryStonesKey(stones)}` : '');
       result.value = { ...built, fileName: `table-${tag}-te${built.from}-${built.to}.bin.gz` };
       status.value = built.partial ? 'cancelled' : 'done';
     } catch (err) {
@@ -327,6 +359,9 @@ export const useTableBuilderStore = defineStore('tableBuilder', () => {
     baseProblems,
     plan,
     saveRow,
+    stonesMode,
+    saveDeliveryStones,
+    deliveryStones,
     preparing,
     availability,
     downloading,

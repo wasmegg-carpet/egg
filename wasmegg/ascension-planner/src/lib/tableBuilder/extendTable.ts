@@ -6,6 +6,7 @@
  * the table has to be built again from scratch.
  */
 import type { TableAvailability } from '@/buildTable/availability';
+import type { DeliveryStones } from '@/buildTable/stones';
 import { REFERENCE_WEEK } from '@/buildTable/cell';
 import { labels, tableGear } from '@/buildTable/header';
 import { maxedContext } from '@/buildTable/maxedAccount';
@@ -40,9 +41,11 @@ export function extendProblems(
   deliveryIds: string[],
   silo: boolean,
   /** The schedule the new cells would be built for (absent: always available). */
-  availability?: TableAvailability
+  availability?: TableAvailability,
+  /** The tachyon and quantum stones they would be built on (absent: perfect). */
+  deliveryStones?: DeliveryStones
 ): string[] {
-  const context = maxedContext(deliveryIds, silo);
+  const context = maxedContext(deliveryIds, silo, deliveryStones);
   const gear = tableGear(context);
   const problems: string[] = [];
   if (header.version !== 1) problems.push(`It's table version ${header.version}, not 1.`);
@@ -68,7 +71,11 @@ export function extendProblems(
   if (header.cteBonus !== cteBonusOf(context) || !sameList(header.earnings, gear.earnings))
     problems.push("Its earnings artifacts aren't the maxed set.");
   if (JSON.stringify(sorted(header.stones)) !== JSON.stringify(sorted(gear.stones)))
-    problems.push("Its stones aren't the maxed pool.");
+    problems.push(
+      deliveryStones
+        ? "Its stones aren't the ones picked here (your save's best tachyon and quantum)."
+        : "Its stones aren't the perfect pool."
+    );
   const behind = simChangesSince(header).length + colleggtibleChanges(header).length;
   if (behind)
     problems.push(

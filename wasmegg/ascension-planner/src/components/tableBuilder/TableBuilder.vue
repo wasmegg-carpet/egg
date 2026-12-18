@@ -27,6 +27,37 @@
       <DeliveryArtifactPicker v-model="store.deliverySelection" />
     </fieldset>
 
+    <h3 class="text-sm font-bold text-slate-800 mt-8 mb-1">Delivery stones</h3>
+    <p class="text-xs text-slate-500 mb-3">
+      Tachyon and quantum stones set the delivery rate. Store tables are built on perfect ones, 12 T4 of each. Build on
+      your save's best 12 of each for a table of your own; lunar and shell stones stay perfect, since Chain Finder
+      already reads weaker earnings gear as a lower start TE.
+    </p>
+    <fieldset :disabled="store.status === 'running'" class="min-w-0 disabled:opacity-50 space-y-2">
+      <SegmentedToggle v-model="store.stonesMode" :options="stonesModes" />
+      <p v-if="store.stonesMode === 'save'" class="text-[11px]">
+        <template v-if="!store.saveDeliveryStones">
+          <span class="text-amber-700">
+            Load your save above to use its stones; until then this builds on perfect ones.
+          </span>
+        </template>
+        <template v-else-if="!store.deliveryStones">
+          <span class="text-slate-500">
+            Your save already has perfect tachyon and quantum stones: this is a perfect table.
+          </span>
+        </template>
+        <template v-else>
+          <span class="text-slate-600">
+            Tachyon {{ familyStonesText(store.deliveryStones, 'tachyon') }} · Quantum
+            {{ familyStonesText(store.deliveryStones, 'quantum') }}.
+          </span>
+          <span class="block text-amber-700">
+            For your own use (a file or your cloud library): the store only takes tables built on perfect stones.
+          </span>
+        </template>
+      </p>
+    </fieldset>
+
     <h3 class="text-sm font-bold text-slate-800 mt-8 mb-1">Availability</h3>
     <p class="text-xs text-slate-500 mb-3">
       Build a table for your week: prestiges and build-phase buying only happen in your <b>Available</b> hours,
@@ -64,6 +95,8 @@ import TableBuildPanel from './TableBuildPanel.vue';
 import ExistingTablePanel from './ExistingTablePanel.vue';
 import ExtendTablePanel from './ExtendTablePanel.vue';
 import TableSummary from './TableSummary.vue';
+import SegmentedToggle from '@/components/chainFinder/SegmentedToggle.vue';
+import { familyStonesText } from '@/buildTable/stones';
 import StandardPermitWarning from '@/components/StandardPermitWarning.vue';
 import { useTableBuilderStore } from '@/stores/tableBuilder';
 import AvailabilityEditor from '@/components/availability/AvailabilityEditor.vue';
@@ -72,4 +105,8 @@ import { describeSchedule } from '@/lib/availability/describe';
 
 const store = useTableBuilderStore();
 const availabilityStore = useAvailabilityStore();
+const stonesModes: { id: 'perfect' | 'save'; label: string }[] = [
+  { id: 'perfect', label: 'Perfect (12 T4)' },
+  { id: 'save', label: "My save's best" },
+];
 </script>

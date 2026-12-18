@@ -41,6 +41,7 @@ import { describeTableArtifacts, tableArtifacts } from '@/lib/chainFinder/tableA
 import { fetchTableBytes, isTableStall } from '@/lib/chainFinder/tableFetch';
 import { backupGearContext, gearChanges, gearStamp, gearTableNames, tableName } from '@/lib/chainFinder/tableGear';
 import { instantDeliveryScale } from '@/lib/chainFinder/deliveryScale';
+import { compareDeliveryStones, storeTableImperfect } from '@/lib/chainFinder/deliveryStones';
 import { colleggtibleChanges as colleggtibleChangesSince } from '@/lib/chainFinder/colleggtibleChanges';
 import { simChangesSince } from '@/lib/chainFinder/simChanges';
 import { fetchOneDayBuilds, oneDaySetFor, oneDayStale, oneDayTarget, type OneDayBuilds } from '@/lib/chainFinder/oneDayBuilds';
@@ -317,6 +318,8 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
   /** Colleggtibles added or retuned since the loaded table (colleggtibleChanges.ts). */
   const colleggtibleChanges = computed(() => (header.value ? colleggtibleChangesSince(header.value) : []));
   const tableSource = ref('');
+  /** The table in use is the store's pick (not a file or a cloud table). */
+  const tableFromStore = ref(false);
   /** Why the table in use is not built for the player's own gear or delivery set; '' when it is. */
   const tableNote = ref('');
   const tableStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -450,6 +453,15 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     if (row === null || !header.value) return null;
     return { te: oneDayTarget(row, earningsShift.value, MAX_TE), base: row, shift: earningsShift.value, source: 'table' };
   });
+  /** The loadout's best tachyon and quantum against the loaded table's (lib/chainFinder/deliveryStones.ts),
+   *  or null when they match or no table is loaded. Only said, never corrected for. */
+  const stoneComparison = computed(() =>
+    header.value ? compareDeliveryStones(loadout.value.stones, header.value) : null
+  );
+  /** The store's table in use wasn't built on perfect stones, as every store table should be. */
+  const storeStonesImperfect = computed(
+    () => tableFromStore.value && !!header.value && storeTableImperfect(header.value)
+  );
   /** The table row a start TE reads: lower by the earnings shift, rounded down (table.ts
    *  `shiftedLookup`). */
   const rowFor = (te: number) => Math.floor(te - earningsShift.value);
@@ -519,6 +531,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
         pending.delete(requestId);
         if (r.type === 'loaded') {
           header.value = r.header;
+          tableFromStore.value = pickedFor !== null;
           tableOneDayRow.value = r.oneDayRow;
           tableSource.value = source;
           tableStatus.value = 'ready';
@@ -1149,6 +1162,9 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     defaultLoadout,
     deliveryMatches,
     artifactsChanged,
+    stoneComparison,
+    storeStonesImperfect,
+    tableFromStore,
     deadline,
     problem,
     rangeWarnings,
