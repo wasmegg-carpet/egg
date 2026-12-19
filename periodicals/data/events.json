@@ -30319,5 +30319,32 @@
     "startTimestamp": 1797613200,
     "type": "research-sale",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1797786000,
+    "id": "event-12-19",
+    "message": "TRIPLE PRESTIGE!!!",
+    "multiplier": 3,
+    "startTimestamp": 1797699600,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797872400,
+    "id": "event-12-19-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1797699600,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797786000,
+    "id": "ultra-12-19",
+    "message": "2x GIFTS!",
+    "multiplier": 2,
+    "startTimestamp": 1797699600,
+    "type": "gift-boost",
+    "ultra": true
   }
 ]
