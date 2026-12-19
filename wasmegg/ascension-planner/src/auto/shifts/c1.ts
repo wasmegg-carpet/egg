@@ -1,6 +1,7 @@
 import type { Action } from '@/types/actions/meta';
 import { createSimAction } from '@/types/actions/meta';
 import type { EngineState, SimulationContext, ShiftResult } from '../types';
+import { holdBuildPhase, wallBudget } from './helpers/availability';
 import { isTierUnlocked, getTiers, getResearchById } from '../../calculations/commonResearch';
 import { rankResearchByROI, buyWhilePassingCheck } from 'lib/planners/calculations/researchRanking';
 import {
@@ -14,6 +15,7 @@ import { computeSnapshot } from 'lib/planners/engine/compute';
 import { isResearchSaleActive, getNextSaleEnd } from 'lib/planners/events';
 import { getOptimalEarningsSet, activeSlots } from '@/lib/artifacts';
 import { socketEarningsStones } from '../loadout/resolve';
+import { asResearchInstructions, type ResearchStart } from './helpers/researchInstructions';
 
 const FLEET_RESEARCH_IDS = [
   'vehicle_reliablity',
@@ -23,6 +25,8 @@ const FLEET_RESEARCH_IDS = [
   'autonomous_vehicles',
 ];
 const GRAVITON_COUPLING_ID = 'micro_coupling';
+// `ShiftSavingOptions.c1MaxFleet`'s budget for fleet research: effectively none.
+const MAX_FLEET_BUDGET_SECONDS = 30 * 24 * 3600;
 
 /**
  * C1 Shift Strategy:
@@ -43,7 +47,12 @@ const GRAVITON_COUPLING_ID = 'micro_coupling';
  *    level-by-level, finish-or-don't-start rule as step 3. A single level counts as success; if the
  *    attempt buys zero levels, it's rolled back in full (state/time/actions all restored to their
  *    pre-attempt checkpoint) so the time it would've burned goes to step 5 instead.
- * 5. Spend whatever time remains buying research in ROI order.
+ * 5. Spend whatever time remains buying research in ROI order, skipping any that can't be saved up
+ *    for in the time left.
+ *
+ * With `context.researchInstructions`, steps 1-5 only decide what to buy: those purchases are then
+ * replayed as instructions a player can follow (helpers/researchInstructions.ts), which takes
+ * longer than the time limit says.
  */
 export function runC1(
   startState: EngineState,
@@ -55,6 +64,15 @@ export function runC1(
   let currentState: EngineState = { ...startState, maxELR: peakELR };
   let elapsedSeconds = 0;
   const actions: Action[] = [];
+
+  // Availability (helpers/availability.ts): C1 starts building at once, so it waits for an available
+  // moment first, and its time limit counts available time only. Both no-ops without a schedule.
+  if (context.availability) {
+    const held = holdBuildPhase(currentState, actions, elapsedSeconds, context, 'build');
+    currentState = held.currentState;
+    elapsedSeconds = held.elapsedSeconds;
+    timeLimit = elapsedSeconds + wallBudget(currentState, context, timeLimit);
+  }
 
   // C1-C3 is the earnings-farming phase of an ascension — H1 is the only shift that should ever
   // switch to ELR gear (see h1.ts). C1 runs at the start of EVERY ascension in a chain, including
@@ -73,7 +91,10 @@ export function runC1(
   if (equipEarningsSet) {
     let earningsSet = currentState.artifactSets.earnings;
     let needsUpdate = !earningsSet;
-    if (context.loadoutInputs) {
+    if (context.shiftSaving?.earningsSetOverride) {
+      earningsSet = context.shiftSaving.earningsSetOverride;
+      needsUpdate = true;
+    } else if (context.loadoutInputs) {
       earningsSet = socketEarningsStones(context.loadoutInputs.earnings, context.loadoutInputs.stones);
       needsUpdate = true;
     } else if (needsUpdate && context.rawBackup) {
@@ -104,7 +125,15 @@ export function runC1(
     }
   }
 
+  // Where the research starts: what `context.researchInstructions` replays from.
+  const researchStart: ResearchStart = { state: currentState, elapsedSeconds, actionsLength: actions.length };
+
   const remainingBudget = () => timeLimit - elapsedSeconds;
+  // Steps 1-3 (fleet research): uncapped on a shift-saving build path (`ShiftSavingOptions.c1MaxFleet`),
+  // which has no C2 to finish them. Graviton coupling (step 4) keeps the usual budget: on an early
+  // farm its upper levels take days, and C3/K3 buy them far faster.
+  let inFleetPhase = !!context.shiftSaving?.c1MaxFleet;
+  const fleetBudget = () => (inFleetPhase ? MAX_FLEET_BUDGET_SECONDS : remainingBudget());
 
   // --- Helper: merge a milestone-helper's ShiftResult into this shift's running state ---
   const mergeMilestone = (result: ShiftResult) => {
@@ -115,18 +144,18 @@ export function runC1(
 
   const unlockTierIfNeeded = (tier: number) => {
     if (isTierUnlocked(currentState.researchLevels, tier)) return;
-    mergeMilestone(runTierUnlockMilestone(currentState, context, tier, remainingBudget()));
+    mergeMilestone(runTierUnlockMilestone(currentState, context, tier, fleetBudget()));
   };
 
   // One level at a time, each level only if its ENTIRE purchase chain fits within the remaining
   // time budget — see `runBuyResearchLevelByLevel`'s own comment for why. Shared with C2's identical
   // graviton-coupling need.
   const buyResearchToMax = (researchId: string) => {
-    mergeMilestone(runBuyResearchLevelByLevel(currentState, context, researchId, remainingBudget()));
+    mergeMilestone(runBuyResearchLevelByLevel(currentState, context, researchId, fleetBudget()));
   };
 
   const smartBuySweep = () => {
-    mergeMilestone(runSmartBuyForSeconds(currentState, context, 3, remainingBudget()));
+    mergeMilestone(runSmartBuyForSeconds(currentState, context, 3, fleetBudget()));
   };
 
   // 1-2. Climb tier-by-tier (with a quick-buy sweep before each unlock attempt) up to the highest
@@ -137,20 +166,21 @@ export function runC1(
   }, 1);
 
   for (const tier of getTiers().filter(t => t > 1 && t <= fleetTier)) {
-    if (remainingBudget() <= 0) break;
+    if (fleetBudget() <= 0) break;
     smartBuySweep();
-    if (remainingBudget() <= 0) break;
+    if (fleetBudget() <= 0) break;
     unlockTierIfNeeded(tier);
   }
   smartBuySweep();
 
   // 3. Buy each fleet_size research to max, strictly in FLEET_RESEARCH_IDS order.
   for (const id of FLEET_RESEARCH_IDS) {
-    if (remainingBudget() <= 0) break;
+    if (fleetBudget() <= 0) break;
     buyResearchToMax(id);
   }
 
   // 4. Graviton coupling, only once every fleet research is maxed.
+  inFleetPhase = false;
   const allFleetMaxed = FLEET_RESEARCH_IDS.every(id => {
     const research = getResearchById(id);
     return !research || (currentState.researchLevels[id] || 0) >= research.levels;
@@ -181,15 +211,16 @@ export function runC1(
   }
 
   // 5. Spend whatever time remains buying research in ROI order, re-ranking after each purchase
-  // since buying one thing changes the ROI math for everything else. Stops the moment a purchase
-  // fails — whether from running out of time budget or nothing being worth buying. Deliberately buys
+  // since buying one thing changes the ROI math for everything else. A research that can't be saved up
+  // for within the time left is skipped for the next-best one; the sweep stops once nothing worth
+  // buying fits. Deliberately buys
   // in plain ROI order with no sale-warning/deadline filter — unlike the sale-aware plans C3 uses
   // (`simulateSaleAwareBuy`/`simulateSaleEndsBuy`), which target a specific sale boundary, this sweep
   // just wants the best ROI use of whatever time is left. Only the ranking/check callback below is
   // C1-specific — the purchase mechanics themselves come from `createMilestoneShiftHelpers`, the same
   // factory `runBuyResearchLevelByLevel`/`runTierUnlockMilestone`/`runSmartBuyForSeconds` build on
   // above, rather than a local reimplementation.
-  const roiSweepBudget = remainingBudget();
+  const roiSweepBudget = Math.max(0, remainingBudget());
   const roiHelpers = createMilestoneShiftHelpers(currentState, context);
 
   buyWhilePassingCheck(
@@ -209,10 +240,18 @@ export function runC1(
         'immediate',
         false
       );
-      const next = ranked.find(item => item.canBuy);
-      return next ? { researchId: next.research.id } : undefined;
+      // The best-ranked research whose purchase fits the time left. A top pick that can't be saved
+      // up for in time (a big one-off such as multi_layering) is passed over for the next one,
+      // rather than ending the sweep with most of the shift unspent. Research with no earnings
+      // benefit (non-finite ROI) is never bought here.
+      for (const item of ranked) {
+        if (!item.canBuy || !Number.isFinite(item.totalRoiSeconds)) continue;
+        if (roiHelpers.buyResearch(item.research.id, roiSweepBudget)) return { researchId: item.research.id };
+      }
+      return undefined;
     },
-    researchId => roiHelpers.buyResearch(researchId, roiSweepBudget)
+    // The candidate step above already made the purchase.
+    () => true
   );
 
   mergeMilestone({
@@ -221,9 +260,5 @@ export function runC1(
     endState: roiHelpers.getState(),
   });
 
-  return {
-    actions,
-    elapsedSeconds,
-    endState: currentState,
-  };
+  return asResearchInstructions(context, researchStart, { actions, elapsedSeconds, endState: currentState });
 }

@@ -73,6 +73,14 @@
             <span>)</span>
           </div>
         </template>
+        <template v-else-if="'isHold' in item">
+          <span
+            v-tippy="{ content: item.tip, allowHTML: true }"
+            class="cursor-help px-1.5 py-0.5 rounded border text-[8.5px] font-black tracking-tight bg-amber-50 text-amber-800 border-amber-200"
+          >
+            {{ item.text }}
+          </span>
+        </template>
         <template v-else-if="item.isPremium">
           <span class="px-1.5 py-0.5 rounded border text-[8.5px] font-black tracking-tight bg-slate-50 text-slate-600 border-slate-100">
             {{ item.text }}
@@ -145,6 +153,7 @@ import { countTEThresholdsPassed } from '@/lib/truthEggs';
 import type { RarityCode, StoneOption } from '@/lib/artifacts/types';
 import type { VirtueEgg } from '@/types';
 import type { Action } from '@/types/actions/meta';
+import { availabilityHolds, type HoldSummary } from '@/lib/availability/actions';
 
 const props = defineProps<{
   title: string;
@@ -191,12 +200,13 @@ const eggThemes: Record<VirtueEgg, { bg: string; text: string }> = {
 const eggTheme = computed(() => eggThemes[props.egg] || eggThemes.curiosity);
 
 // Order the summary pills appear in, regardless of shift type. Edit this to reorder them.
-const CATEGORY_ORDER = ['loadout', 'silos', 'habs', 'vehicles', 'peakELR', 'te', 'research'] as const;
+const CATEGORY_ORDER = ['availability', 'loadout', 'silos', 'habs', 'vehicles', 'peakELR', 'te', 'research'] as const;
 type SummaryCategory = (typeof CATEGORY_ORDER)[number];
 
 // Pill variants; the template switches on isPremium/isLoadout/isPeakELR in that order.
 type SummaryItem = { category: SummaryCategory } & (
   | { isTE: true; gained: number; total: number; eggTotal: number }
+  | { isHold: true; text: string; tip: string }
   | { isPremium: true; text: string }
   | {
       isPremium?: false;
@@ -315,6 +325,21 @@ if (!(researchId in startResearch)) startResearch[researchId] = fromLevel;
   }
 
     const items: SummaryItem[] = [];
+
+    // --- Holds for the player's availability schedule ---
+    const holds = availabilityHolds(props.actions);
+    if (holds.length) {
+      const seconds = holds.reduce((n, h) => n + h.seconds, 0);
+      const why = (h: HoldSummary) =>
+        `${formatDuration(h.seconds)}: ${h.date ? `date ${h.date}` : h.need === 'all' ? 'outside your available hours' : 'in your unavailable hours'}` +
+        ` (${h.held === 'build' ? 'a purchase' : h.held === 'shift' ? 'a shift' : 'the prestige'} waited)`;
+      items.push({
+        category: 'availability',
+        isHold: true,
+        text: holds.length > 1 ? `Held ${holds.length}× for your schedule · ${formatDuration(seconds)}` : `Held for your schedule · ${formatDuration(seconds)}`,
+        tip: holds.map(why).join('<br>'),
+      });
+    }
 
     // --- Peak ELR / K3 Wait ---
     const peakELR = props.actions.map(payloadPeakELR).find(v => v !== undefined);

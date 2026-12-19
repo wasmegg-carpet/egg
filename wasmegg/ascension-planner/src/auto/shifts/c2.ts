@@ -6,12 +6,13 @@ import { maxSilos } from 'lib/planners/stores/silos';
 import { isResearchSaleActive, getNextSaleEnd } from 'lib/planners/events';
 import { buildR1LookaheadNotePayload } from 'lib/planners/actions/notes';
 import type { DeferralCheckpoint } from './helpers/earningsEventDeferral';
-import { applyShiftIfNeeded } from './helpers/actionHelpers';
+import { holdThenShiftIfNeeded, wallBudget } from './helpers/availability';
 import {
   createMilestoneShiftHelpers,
   runTierUnlockMilestone,
   runBuyResearchLevelByLevel,
 } from './helpers/milestones';
+import { asResearchInstructions, type ResearchStart } from './helpers/researchInstructions';
 import { runK2 } from './k2';
 import { runR1 } from './r1';
 
@@ -40,18 +41,25 @@ const C2_TIME_LIMIT_SECONDS = 14400; // 4 hours
  * 4. Spend whatever budget is left buying earnings research if, and only if, doing so pays off by
  *    the end of R1 — see `runR1LookaheadEarningsBuy`.
  *
+ * With `context.researchInstructions`, steps 2-4 only decide what to buy: those purchases are then
+ * replayed as instructions a player can follow (helpers/researchInstructions.ts).
+ *
  * Steps 2-3 both go through `runBuyResearchLevelByLevel` — shared with C1 for the same reason — so
  * every milestone call, across steps 2-4, shares one running 4-hour clock, matching this shift's
  * overall time budget.
  */
 export function runC2(startState: EngineState, context: SimulationContext): ShiftResult {
-  const shifted = applyShiftIfNeeded(startState, context, 'curiosity');
+  const shifted = holdThenShiftIfNeeded(startState, context, 'curiosity');
 
   let currentState = shifted.state;
-  let elapsedSeconds = 0;
+  // Starts at any hold for the schedule; the budget counts available time only (helpers/availability.ts).
+  let elapsedSeconds = shifted.elapsedSeconds;
   const actions = [...shifted.actions];
+  const timeLimit = shifted.elapsedSeconds + wallBudget(currentState, context, C2_TIME_LIMIT_SECONDS);
 
-  const remainingBudget = () => C2_TIME_LIMIT_SECONDS - elapsedSeconds;
+  const remainingBudget = () => timeLimit - elapsedSeconds;
+  // Where the research starts: what `context.researchInstructions` replays from.
+  const researchStart: ResearchStart = { state: currentState, elapsedSeconds, actionsLength: actions.length };
 
   const runMilestone = (result: ShiftResult) => {
     currentState = result.endState;
@@ -98,7 +106,7 @@ export function runC2(startState: EngineState, context: SimulationContext): Shif
   // lookahead's own K2/R1 simulation depends on.
   runMilestone(runR1LookaheadEarningsBuy(currentState, context, remainingBudget()));
 
-  return { actions, elapsedSeconds, endState: currentState };
+  return asResearchInstructions(context, researchStart, { actions, elapsedSeconds, endState: currentState });
 }
 
 /**

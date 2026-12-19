@@ -73,7 +73,7 @@ reuses its class's seed when no sale/boost start or end falls within **seed pref
 ## Start TEs below 120 (2026-11-13)
 
 - The Table Builder takes a lowest start TE of 50–120 (default 120), and can extend a table already built (the
-  store's for the picks, or a file) instead of rebuilding it: `src/lib/chainFinder/extendTable.ts`. Only a table
+  store's for the picks, or a file) instead of rebuilding it: `src/lib/tableBuilder/extendTable.ts`. Only a table
   with the same delivery set, silo setting, doubler, earnings, stones and reference week, and no `SIM_CHANGES` or
   colleggtible changes since it was built, can be extended; anything else is rebuilt from scratch.
 - **Prefix reuse does not hold below 120.** `--verify` on maxed gear: 0 differing cells at TE 110, 1 at 90 (hour 97,
@@ -92,8 +92,8 @@ reuses its class's seed when no sale/boost start or end falls within **seed pref
   below top down) so a cancel still saves a run joined to it.
 - Chain Finder needs no table above `USEFUL_STOP_MAX` (360): stops above it are never taken, and the last ascension
   runs from the top row to any target (`tailTo`). A shorter table still finds routes to 490, just without the stops
-  above its top; `rangeWarnings` in `stores/instantSearch.ts` says so.
-- So the Table Builder's default highest start TE is 360 (`CHAIN_FINDER_DEFAULT_TOP` = `USEFUL_STOP_MAX`). Rows above
+  above its top; `rangeWarnings` in `stores/chainFinder.ts` says so.
+- So the Table Builder's default highest start TE is 360 (`TABLE_BUILDER_DEFAULT_TOP` = `USEFUL_STOP_MAX`). Rows above
   it only serve routes that *start* above 360, and per the user no player can pass 360 TE before mid-July 2027. The
   CLI's own default range is unchanged.
 
@@ -178,3 +178,34 @@ Proposed experiments, not yet run (~20–30 min):
 1. Build cells with a T4E-cube earnings set; compare durations to the CTE-shifted maxed row (via the earnings knob).
 2. Confirm C1–R1 is identical for maxed vs downgraded delivery sets.
 3. For one T4E delivery downgrade, find from which TE builds match maxed except peakELR.
+
+## One-day builds (2026-11-28)
+
+- A one-day build: a fresh ascension prestiged as the Research Sale starts (Friday 9:00 PT = hour 105) whose
+  single-sale build buys everything before the sale ends, so it runs at the delivery set's full rate (its k3
+  `peak`) from the next day (`isOneDayBuild` in `lib/chainFinder/routeFinder.ts`, 0.2% tolerance on the rate).
+- `scripts/oneDayBuilds.ts` halves 50–489 for the lowest such TE on maxed earnings, for every Table Builder
+  delivery set (80), and checks the 3 TEs above it pass. ~17 s a set, ~6 min on 7 workers. Refuses a `-dirty` stamp.
+
+```
+pnpm table:build
+node dist-scripts/oneDayBuilds.js          # out/table-one-day-builds-te0-0.bin.gz: upload it on the store's page
+```
+
+- The table store takes only table files under table names, so the answers are packed into the header
+  (`oneDayBuilds`) of a one-row placeholder table, `table-one-day-builds-te0-0.bin.gz` (`buildTable/oneDayPack.ts`).
+  No delivery set, no `deliveryKey`, TE 0–0: no catalog lookup picks it as a table.
+- **Upload it under its name, typed before picking the file.** With the name box empty, the store's upload page
+  (and `POST /upload` without `?name=`) names a file with no `deliveryKey` `maxed.bin.gz`, which would replace the
+  maxed table. The store also serves `table-` names only as `table-<name>-te<from>-<to>.bin.gz`, hence `-te0-0`.
+- It is stamped like a table (`simChange`, `colleggtibles`). A new or retuned customegg changes the answers
+  without any simulator change, so rebuild and upload after either; until then the Chain Finder ignores the
+  file (`oneDayStale`) and reads the loaded table instead.
+
+- First run at `6602e1e5`: 301–336 TE, maxed set 319. Weaker delivery sets often need *less*: their full rate is
+  shipping-capped lower, so fewer research levels reach it.
+- Chain Finder fetches the file on page load (`lib/chainFinder/oneDayBuilds.ts`), adds the player's earnings
+  shortfall in Clothed TE against the file's `cteBonus`, and offers it as a "1-day build" target. Without the file,
+  or for a set it lacks, it reads the loaded table's Friday 9:00 column instead (the worker's `oneDayRow`).
+- Every Chain Finder prestige now has to last at least a week (`MIN_LEG_SECONDS`), except continuing the
+  ascension in progress and one ascension straight to the target.

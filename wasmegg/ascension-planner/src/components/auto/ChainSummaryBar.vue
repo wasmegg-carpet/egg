@@ -44,6 +44,14 @@
         <span class="summary-label">Duration</span>
         <span class="summary-value font-mono-premium font-black text-slate-600">{{ totals.durationStr }}</span>
       </div>
+      <div
+        v-if="totals.adjustments > 0"
+        class="summary-item"
+        title="Times the plan waited for your availability schedule: a purchase, shift or prestige held until you're available"
+      >
+        <span class="summary-label">Availability</span>
+        <span class="summary-value text-amber-700">Adjusted {{ totals.adjustments }}×</span>
+      </div>
       <div class="summary-item">
         <span class="summary-label">End Date</span>
         <span class="summary-value text-slate-900">{{ totals.endDateStr }}</span>
@@ -81,12 +89,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useAutoPlannerStore, pickVariant } from '@/stores/autoPlanner';
+import { useAutoPlannerStore, pickVariant, type ChainedAscension } from '@/stores/autoPlanner';
 import { useInitialStateStore } from '@/stores/initialState';
 import { formatNumber } from '@/lib/format';
 import { iconURL } from 'lib';
 import { VIRTUE_EGGS } from '@/types/actions/virtue';
 import TeBreakdownModal from '@/components/TeBreakdownModal.vue';
+import { countAvailabilityHolds } from '@/lib/availability/actions';
 
 defineProps<{ isCollapsed: boolean }>();
 defineEmits<{ toggle: [] }>();
@@ -113,16 +122,23 @@ function formatDateOnly(timestampSeconds: number, tz: string): string {
   return date.toLocaleDateString('en-US', options);
 }
 
+/** The build each ascension's own card shows. */
+const pickedVariant = (item: ChainedAscension) =>
+  pickVariant(
+    item.variants,
+    autoPlannerStore.planVariantOverrides[item.index],
+    !!autoPlannerStore.endTimeOverrides[item.index]
+  );
+
 const totals = computed(() => {
   // Exclude any silently-injected forced-490 ascension from all footer totals.
   const visibleChain = ascensionChain.value.filter(item => !item.forcedTarget490);
-  const plans = visibleChain.map(item => {
-    return pickVariant(item.variants, autoPlannerStore.planVariantOverrides[item.index]).summary;
-  });
+  const picked = visibleChain.map(item => pickedVariant(item));
+  const plans = picked.map(v => v.summary);
 
   if (plans.length === 0) {
     return {
-      count: 0, startTE: 0, endTE: 0, teGained: 0,
+      count: 0, startTE: 0, endTE: 0, teGained: 0, adjustments: 0,
       startDateStr: 'N/A', endDateStr: 'N/A', durationStr: '—',
       totalSEConsumed: 0, remainingSE: 0, shiftsTotal: 0, startShifts: 0, endShifts: 0,
     };
@@ -130,7 +146,11 @@ const totals = computed(() => {
 
   const startTE = plans[0].startTE;
   const endTE = plans[plans.length - 1].endTE;
-  const totalSeconds = plans.reduce((sum, p) => sum + p.totalDurationSeconds, 0);
+  // A prestige held for the player's schedule leaves a gap between one ascension's end and the next's
+  // start (lib/availability): the chain's duration counts it, and it is one of the plan's adjustments.
+  const gaps = plans.slice(1).map((p, i) => Math.max(0, p.startTime - plans[i].endTime));
+  const totalSeconds = plans.reduce((sum, p) => sum + p.totalDurationSeconds, 0) + gaps.reduce((a, b) => a + b, 0);
+  const adjustments = picked.reduce((n, v) => n + countAvailabilityHolds(v.actions), 0) + gaps.filter(g => g > 0).length;
   const days = Math.floor(totalSeconds / 86400);
   const hours = Math.floor((totalSeconds % 86400) / 3600);
 
@@ -139,6 +159,7 @@ const totals = computed(() => {
     startTE,
     endTE,
     teGained: endTE - startTE,
+    adjustments,
     startDateStr: formatDateOnly(plans[0].startTime, timezone.value),
     endDateStr: formatDateOnly(plans[plans.length - 1].endTime, timezone.value),
     durationStr: days > 0 ? `${days}d ${hours}h` : `${hours}h`,
@@ -155,7 +176,7 @@ const teStatsList = computed(() => {
   if (visibleChain.length === 0) return [];
 
   const plans = visibleChain.map(item => {
-    return pickVariant(item.variants, autoPlannerStore.planVariantOverrides[item.index]).summary;
+    return pickedVariant(item).summary;
   });
 
   const lastPlan = plans[plans.length - 1];

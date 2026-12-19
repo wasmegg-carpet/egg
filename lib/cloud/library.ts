@@ -88,13 +88,35 @@ export interface CustomTableEntry {
   /** Bytes as stored (the gzipped table). */
   size: number;
   savedAt: number;
+  /** The weekly schedule from its header (168 levels, Pacific; absent when built for always available). */
+  availability?: { weekly: string; timezone: string };
+}
+
+/** How many custom tables a library keeps. */
+export const MAX_CUSTOM_TABLES = 5;
+
+/** The index's custom tables: the list, plus a single `customTable` written before there could be several. */
+export function customTablesOf(index: LibraryIndex): CustomTableEntry[] {
+  const list = [...(index.customTables ?? [])];
+  const legacy = index.customTable;
+  if (legacy && !list.some(t => t.id === legacy.id)) list.unshift(legacy);
+  return list;
+}
+
+/** Write `tables` as the index's custom tables (dropping the old single field). */
+function setCustomTables(index: LibraryIndex, tables: CustomTableEntry[]): void {
+  index.customTables = tables;
+  delete index.customTable;
 }
 
 export interface LibraryIndex {
   v: 1;
   plans: IndexEntry[];
   shares: ShareRecord[];
-  /** Absent in libraries made before custom tables. */
+  /** Custom Chain Finder tables, at most MAX_CUSTOM_TABLES. Absent in libraries made before there could be
+   *  several; read through `customTablesOf`. */
+  customTables?: CustomTableEntry[];
+  /** The one custom table libraries kept before `customTables`. Read for compatibility, never written. */
   customTable?: CustomTableEntry | null;
   prefs: Record<string, unknown>;
 }
@@ -345,19 +367,30 @@ export class CloudLibrary {
     return body ? openJson<StoredPlan<T>>(this.master, body) : null;
   }
 
-  // ---- The custom Chain Finder table --------------------------------------------------------------------
+  // ---- Custom Chain Finder tables ------------------------------------------------------------------------
 
-  get customTable(): CustomTableEntry | null {
-    return this._index.customTable ?? null;
+  get customTables(): CustomTableEntry[] {
+    return customTablesOf(this._index);
+  }
+
+  customTable(id: string): CustomTableEntry | null {
+    return this.customTables.find(t => t.id === id) ?? null;
   }
 
   /**
-   * Store `table` (the gzipped table file) as the library's custom table, replacing the one there. `meta` comes
-   * from the table's header. Returns the new entry.
+   * Store `table` (the gzipped table file) as a custom table: in place of `replaceId` when given, else as a new
+   * one (refused with `quota_exceeded` when the library already keeps MAX_CUSTOM_TABLES). `meta` comes from the
+   * table's header. Returns the new entry.
    */
-  async saveTable(table: Uint8Array, meta: Omit<CustomTableEntry, 'id' | 'size' | 'savedAt'>): Promise<CustomTableEntry> {
+  async saveTable(
+    table: Uint8Array,
+    meta: Omit<CustomTableEntry, 'id' | 'size' | 'savedAt'>,
+    replaceId?: string
+  ): Promise<CustomTableEntry> {
+    const previous = replaceId && this.customTable(replaceId) ? replaceId : undefined;
+    if (!previous && this.customTables.length >= MAX_CUSTOM_TABLES)
+      throw new CloudError('quota_exceeded', `a library keeps at most ${MAX_CUSTOM_TABLES} tables: replace or remove one first.`);
     const body = await seal(this.master, table, false);
-    const previous = this.customTable?.id;
     let id: string | undefined;
     if (previous) {
       try {
@@ -369,26 +402,32 @@ export class CloudLibrary {
     }
     if (!id) id = (await this.withSession(s => this.api.createPlan(s, body))).id;
     const entry: CustomTableEntry = { ...meta, delivery: [...meta.delivery], id, size: table.length, savedAt: Date.now() };
+    if (meta.availability) entry.availability = { ...meta.availability };
     await this.updateIndex(index => {
-      index.customTable = entry;
+      const tables = customTablesOf(index);
+      const at = tables.findIndex(t => t.id === previous || t.id === id);
+      if (at >= 0) tables[at] = entry;
+      else tables.push(entry);
+      setCustomTables(index, tables);
     });
     return entry;
   }
 
-  /** The custom table's file (gzipped), or null when there's none or its object is gone. */
-  async loadTable(): Promise<Uint8Array<ArrayBuffer> | null> {
-    const entry = this.customTable;
-    if (!entry) return null;
-    const body = await this.api.getPlan(entry.id);
+  /** A custom table's file (gzipped), or null when there's no such table or its object is gone. */
+  async loadTable(id: string): Promise<Uint8Array<ArrayBuffer> | null> {
+    if (!this.customTable(id)) return null;
+    const body = await this.api.getPlan(id);
     return body ? open(this.master, body) : null;
   }
 
-  async deleteTable(): Promise<void> {
-    const entry = this.customTable;
-    if (!entry) return;
-    await this.removePlan(entry.id);
+  async deleteTable(id: string): Promise<void> {
+    if (!this.customTable(id)) return;
+    await this.removePlan(id);
     await this.updateIndex(index => {
-      index.customTable = null;
+      setCustomTables(
+        index,
+        customTablesOf(index).filter(t => t.id !== id)
+      );
     });
   }
 
@@ -405,13 +444,18 @@ export class CloudLibrary {
    */
   async touch(): Promise<{ missing: string[] }> {
     const ids = this.plans().map(p => p.id);
-    if (this.customTable) ids.push(this.customTable.id);
+    for (const t of this.customTables) ids.push(t.id);
     const { missing } = await this.withSession(s => this.api.touch(s, this.mainId, ids));
     if (missing.length) {
       const gone = new Set(missing);
       await this.updateIndex(index => {
         index.plans = index.plans.filter(p => !gone.has(p.id));
-        if (index.customTable && gone.has(index.customTable.id)) index.customTable = null;
+        const tables = customTablesOf(index);
+        if (tables.some(t => gone.has(t.id)))
+          setCustomTables(
+            index,
+            tables.filter(t => !gone.has(t.id))
+          );
       });
     }
     return { missing };
@@ -449,8 +493,7 @@ export class CloudLibrary {
   /** Delete every plan and the library. The EID can create a new one afterwards. */
   async deleteLibrary(): Promise<void> {
     for (const p of this._index.plans) if (!p.deletedAt) await this.withSession(s => this.api.deletePlan(s, p.id));
-    const table = this.customTable;
-    if (table) await this.withSession(s => this.api.deletePlan(s, table.id));
+    for (const table of this.customTables) await this.withSession(s => this.api.deletePlan(s, table.id));
     await this.withSession(s => this.api.deleteLibrary(s, this.marker, this.mainId));
   }
 }

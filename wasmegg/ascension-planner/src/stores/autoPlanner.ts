@@ -3,14 +3,16 @@ import { ref } from 'vue';
 import type { AscensionSummary } from '@/auto/types';
 import type { Action } from '@/types/actions/meta';
 import type { AutoLoadoutInputs } from '@/auto/loadout/types';
-import type { ChainHandoff } from '@/lib/instantSearch/autoPlannerHandoff';
+import type { ChainHandoff } from '@/lib/chainFinder/autoPlannerHandoff';
 import type { VirtueEgg } from '@/types';
+import { compareProgress } from '@/auto/deadline';
+import { isAlternativeKey, type AlternativeKey } from '@/auto/alternativeKeys';
 
 export type SaleCount = 1 | 2 | 3;
-export type BuildVariantKey = `${SaleCount}-sale` | `${SaleCount}-sale-tier13`;
+export type BuildVariantKey = `${SaleCount}-sale` | `${SaleCount}-sale-tier13` | 'buy-now' | 'buy-now-tier13';
 /** Every possible variant slot an ascension step can produce. Presence in a `variants` map (not a
  * separate boolean) is what signals a variant was actually computed and survived pruning. */
-export type VariantKey = BuildVariantKey | 'continue';
+export type VariantKey = BuildVariantKey | 'continue' | AlternativeKey;
 export interface VariantResult {
   summary: AscensionSummary;
   actions: Action[];
@@ -33,12 +35,19 @@ export interface ChainedAscension {
     startDate: string;
     startTime: string;
     teEarned: Record<string, number>;
+    /** `useAvailabilityStore().activeKey` the chain was generated with ('' or absent: no schedule). */
+    availability?: string;
+    /** `researchInstructions` the chain was generated with (absent: off, from before it existed). */
+    researchInstructions?: boolean;
   };
   /** True when this ascension was silently injected to reach 490 TE, not entered by the user. */
   forcedTarget490?: boolean;
   /** `hashLoadoutInputs` of the artifact/stone inputs this ascension was simulated with. Absent on
    * chains generated before loadout inputs existed (treated as "doesn't match"). */
   loadoutHash?: string;
+  /** True once the background pass has simulated this ascension's shift-saving routes (`variants`'
+   * `twoC`/`deliveryFirst`, auto/alternatives.ts), whether or not any qualified. */
+  alternativesChecked?: boolean;
 }
 
 /**
@@ -50,8 +59,8 @@ export interface ChainedAscension {
  * @param hasEndTimeOverride - True when this ascension step has a user-set end-time override
  *   active. Every surviving variant in that case was already clipped to the exact same deadline (see
  *   `runAscension`'s own `targetEndTime` doc comment) — so comparing `totalDurationSeconds` compares
- *   equal, fixed values and picks arbitrarily. "Best" instead means whichever variant reached the
- *   highest TE by that shared deadline.
+ *   equal, fixed values and picks arbitrarily. "Best" instead means whichever variant got
+ *   furthest by that shared deadline: highest TE, then most eggs delivered (`compareProgress`).
  */
 export function pickVariant(
   variants: Partial<Record<VariantKey, VariantResult>>,
@@ -59,9 +68,12 @@ export function pickVariant(
   hasEndTimeOverride?: boolean
 ): VariantResult {
   if (override && variants[override]) return variants[override]!;
-  const candidates = Object.values(variants).filter((v): v is VariantResult => !!v);
+  // Shift-saving routes are only ever the player's choice (auto/alternatives.ts), never the default.
+  const candidates = (Object.entries(variants) as [VariantKey, VariantResult | undefined][])
+    .filter((e): e is [VariantKey, VariantResult] => !!e[1] && !isAlternativeKey(e[0]))
+    .map(([, v]) => v);
   if (hasEndTimeOverride) {
-    return candidates.reduce((a, b) => (a.summary.endTE >= b.summary.endTE ? a : b));
+    return candidates.reduce((a, b) => (compareProgress(a.summary, b.summary) >= 0 ? a : b));
   }
   return candidates.reduce((a, b) => (a.summary.totalDurationSeconds <= b.summary.totalDurationSeconds ? a : b));
 }
@@ -81,11 +93,14 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
   const targetTE = ref<string>('');
   const targetEndDate = ref('');
   const targetEndTime = ref('');
-  const nextGoals = ref<Record<number, { te: number | null, date: string, time: string }>>({
-    0: { te: 490, date: '', time: '' }
+  const nextGoals = ref<Record<number, { te: number | null; date: string; time: string }>>({
+    0: { te: 490, date: '', time: '' },
   });
 
   const planVariantOverrides = ref<Record<number, VariantKey>>({});
+  /** The normal build each ascension was pinned to (by the player or a Chain Finder route) when a
+   * shift-saving route was selected over it: index -> that build, to compare with and go back to. */
+  const replacedVariants = ref<Record<number, VariantKey>>({});
   /** Per-ascension end-time overrides: index -> unix timestamp (seconds), user-edited via
    * AscensionOverview's editable end date/time. Distinct from the scalar `targetEndDate`/
    * `targetEndTime` above, which are a single continuation-goal pair (see their own doc context in
@@ -97,6 +112,9 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
    */
   const endTimeOverrides = ref<Record<number, number>>({});
   const deferForEarningsMode = ref(false);
+  /** C1-C3's research as instructions a player can follow rather than each level the instant it's
+   *  affordable (SimulationContext.researchInstructions). On by default. */
+  const researchInstructions = ref(true);
   /** Setup-form artifact/stone inputs (Virtue Progress), used by every ascension without an override.
    * Null until seeded from the backup (or from the manual planner's saved sets when there's none). */
   const loadoutInputs = ref<AutoLoadoutInputs | null>(null);
@@ -117,7 +135,7 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     targetTE: string;
     targetEndDate?: string;
     targetEndTime?: string;
-    nextGoals: Record<number, { te: number | null, date: string, time: string }>;
+    nextGoals: Record<number, { te: number | null; date: string; time: string }>;
     planVariantOverrides?: Record<number, VariantKey>;
     endTimeOverrides?: Record<number, number>;
     loadoutInputs?: AutoLoadoutInputs | null;
@@ -137,6 +155,7 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     targetEndDate.value = data.targetEndDate || '';
     targetEndTime.value = data.targetEndTime || '';
     nextGoals.value = data.nextGoals;
+    replacedVariants.value = {};
     endTimeOverrides.value = data.endTimeOverrides || {};
     loadoutOverrides.value = data.loadoutOverrides || {};
     // An imported plan without loadout inputs keeps whatever the setup form already holds.
@@ -157,6 +176,7 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     targetEndTime.value = '';
     nextGoals.value = { 0: { te: 490, date: '', time: '' } };
     planVariantOverrides.value = {};
+    replacedVariants.value = {};
     endTimeOverrides.value = {};
     loadoutOverrides.value = {};
   }
@@ -173,8 +193,10 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     targetEndTime,
     nextGoals,
     planVariantOverrides,
+    replacedVariants,
     endTimeOverrides,
     deferForEarningsMode,
+    researchInstructions,
     loadoutInputs,
     defaultLoadoutInputs,
     loadoutOverrides,

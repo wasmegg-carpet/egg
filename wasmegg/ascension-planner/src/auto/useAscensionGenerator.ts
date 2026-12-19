@@ -1,5 +1,5 @@
 import type { EngineState } from '@/engine/types';
-import { ref, computed, nextTick } from 'vue';
+import { ref, computed, nextTick, toRaw } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useInitialStateStore } from '@/stores/initialState';
 import { useActionsStore } from '@/stores/actions';
@@ -10,7 +10,7 @@ import { getSimulationContext, createBaseEngineState } from 'lib/planners/engine
 import { computeSnapshot } from 'lib/planners/engine/compute';
 import { getLocalTimestampInTimezone } from 'lib/planners/events';
 import { runUntilShift, deriveNextStartState, runContinueCurrent, runAscensionFromC3Variant } from '@/auto/ascension';
-import { runC3Variants } from '@/auto/shifts/c3';
+import { c3VariantKey, runC3Variants } from '@/auto/shifts/c3';
 import { rollUpPendingTE } from '@/lib/modes';
 import { addEggsSinceLastSync, applyAutoStartingTE } from '@/auto/startingTE';
 import { getOptimalEarningsSet } from '@/lib/artifacts';
@@ -25,6 +25,22 @@ import type { AscensionSummary } from '@/auto/types';
 import type { ChainedAscension, VariantKey, VariantResult } from '@/stores/autoPlanner';
 import { pickVariant } from '@/stores/autoPlanner';
 import { hashLoadoutInputs, socketEarningsStones, type AutoLoadoutInputs } from '@/auto/loadout';
+import { useAvailabilityStore } from '@/stores/availability';
+import { holdNextPrestige, prestigeStartAt } from '@/auto/shifts/helpers/availability';
+import {
+  ALTERNATIVE_KEYS,
+  ALTERNATIVE_LABELS,
+  alternativeOptions,
+  eligibleAlternatives,
+  isAlternativeKey,
+  runAlternativeRoute,
+  shiftCountOf,
+  type AlternativeKey,
+  type AlternativeResult,
+  type RouteInputs,
+} from '@/auto/alternatives';
+import { layingBehindSeconds } from '@/auto/deadline';
+import { variantLabel } from '@/lib/charts/variantComparisonData';
 
 
 // Below this starting TE, an ascension's build phase can't realistically reach a Tier 13 unlock —
@@ -32,6 +48,32 @@ import { hashLoadoutInputs, socketEarningsStones, type AutoLoadoutInputs } from 
 // `skipTier13Attempts` doc comment) rather than spend time simulating attempts that would almost
 // always come back impossible anyway.
 const TIER_13_MIN_STARTING_TE = 190;
+
+/** What a chain item's shift-saving alternatives (auto/alternatives.ts) are simulated from, kept beside
+ * the item (by identity) for the background pass after Generate. Items without one (imported or
+ * restored chains) get no alternatives. */
+interface AlternativeInputs {
+  route: RouteInputs;
+  /** TE the ascension starts at, for the Clothed TE gates. */
+  startTE: number;
+}
+const alternativeInputs = new WeakMap<ChainedAscension, AlternativeInputs>();
+
+/** One shift-saving route as a badge, against the normal build it replaces (AAP's pick, or the
+ * player's own build override). Clicking selects the route; clicking the selected one goes back. */
+export interface ShiftSavingBadge {
+  key: AlternativeKey;
+  shiftsSaved: number;
+  /** Seconds longer than the normal build (negative: shorter, e.g. against a slower override). */
+  secondsSlower: number;
+  /** Set when the ascension ends at an overridden time, where durations are equal: how far behind the
+   * normal build the route is by then (negative: ahead). */
+  atDeadline?: { teFewer: number; layingBehindSeconds: number };
+  /** True when the route is the ascension's selected variant. */
+  active: boolean;
+  /** The normal build's variant key, to select when going back. */
+  normalKey: VariantKey;
+}
 
 function pickVariantSummary(
   item: ChainedAscension,
@@ -115,6 +157,7 @@ export function useAscensionGenerator() {
   const truthEggsStore = useTruthEggsStore();
   const initialStateStore = useInitialStateStore();
   const actionsStore = useActionsStore();
+  const availabilityStore = useAvailabilityStore();
 
   const { ascensionChain, targetTE, timezone, startDate, startTime } = storeToRefs(autoPlannerStore);
 
@@ -142,9 +185,12 @@ export function useAscensionGenerator() {
       const hasEndTimeOverride = !!autoPlannerStore.endTimeOverrides[item.index];
       const override = autoPlannerStore.planVariantOverrides[item.index];
       const best = pickVariant(item.variants, override, hasEndTimeOverride);
-      const present = (Object.entries(item.variants) as [VariantKey, VariantResult | undefined][])
+      const allPresent = (Object.entries(item.variants) as [VariantKey, VariantResult | undefined][])
         .filter((entry): entry is [VariantKey, VariantResult] => !!entry[1]);
-      const bestKey = present.find(([, v]) => v === best)?.[0];
+      const bestKey = allPresent.find(([, v]) => v === best)?.[0];
+      // Shift-saving routes are only compared when one is selected: otherwise "faster than the next
+      // plan" stays about the normal builds AAP chooses between.
+      const present = allPresent.filter(([key]) => !isAlternativeKey(key) || key === bestKey);
 
       // Always exactly one comparison badge. Under an end-time override every surviving variant was
       // clipped to the same shared deadline, so "days faster/slower" compares equal, fixed numbers —
@@ -192,15 +238,46 @@ export function useAscensionGenerator() {
         }
       }
 
-      const alternativeELRs = present
+      const alternativeELRs = allPresent
         .map(([key, v]) => ({
           elr: v.summary.maxELR,
-          label: key === 'continue' ? continueLabel(v.summary.continueFromStep) : key,
+          label: key === 'continue' ? continueLabel(v.summary.continueFromStep) : isAlternativeKey(key) ? variantLabel(key) : key,
           isActive: key === bestKey,
         }));
 
+      // Shift-saving routes against the normal build they replace: the player's own build override,
+      // else AAP's pick. Not for Continue (its build is under way).
+      const shiftSavingBadges: ShiftSavingBadge[] = [];
+      const normalOverride = isAlternativeKey(override) ? autoPlannerStore.replacedVariants[item.index] : override;
+      const normal = pickVariant(item.variants, normalOverride, hasEndTimeOverride);
+      const normalKey = allPresent.find(([, v]) => v === normal)?.[0];
+      if (normalKey && normalKey !== 'continue') {
+        for (const key of ALTERNATIVE_KEYS) {
+          const alt = item.variants[key];
+          if (!alt) continue;
+          const shiftsSaved = shiftCountOf(normal.actions) - shiftCountOf(alt.actions);
+          if (shiftsSaved <= 0) continue;
+          shiftSavingBadges.push({
+            key,
+            shiftsSaved,
+            secondsSlower: alt.summary.totalDurationSeconds - normal.summary.totalDurationSeconds,
+            ...(hasEndTimeOverride
+              ? {
+                  atDeadline: {
+                    teFewer: normal.summary.endTE - alt.summary.endTE,
+                    layingBehindSeconds: layingBehindSeconds(alt.summary, normal.summary),
+                  },
+                }
+              : {}),
+            active: key === bestKey,
+            normalKey,
+          });
+        }
+      }
+
       return {
         ...best,
+        shiftSavingBadges,
         summary: {
           ...best.summary,
           comparison,
@@ -214,9 +291,59 @@ export function useAscensionGenerator() {
     });
   });
 
+  // --- Shift-saving alternatives (auto/alternatives.ts) ------------------------------------------
+  // Simulated after Generate, in the background: each route costs about as much as the ascension
+  // itself, and none of them changes the chain (AAP always uses its fastest build). Any change to the
+  // chain cancels the pass: a new Generate bumps the token, and a replaced item fails the identity
+  // check, so a result never lands on an ascension it wasn't simulated for.
+  let alternativesToken = 0;
+  /** Index of the ascension whose alternatives are being simulated, or null. */
+  const computingAlternativesFor = ref<number | null>(null);
+
+  const cancelAlternatives = () => {
+    alternativesToken++;
+    computingAlternativesFor.value = null;
+  };
+
+  const computeAlternatives = async () => {
+    const token = ++alternativesToken;
+    const pause = () => new Promise<void>(resolve => setTimeout(resolve, 15));
+    const proPermit = initialStateStore.proPermit;
+    for (let i = 0; i < ascensionChain.value.length; i++) {
+      const item = toRaw(ascensionChain.value[i]);
+      const stale = () => token !== alternativesToken || toRaw(ascensionChain.value[i]) !== item;
+      // The hidden 490-TE ascension (`forcedTarget490`) has no overview to show routes on.
+      if (item.alternativesChecked || item.forcedTarget490) continue;
+      const inputs = alternativeInputs.get(item);
+      if (!inputs) continue;
+      // A route already simulated (the selected one, see `generate`) isn't run again.
+      const eligible = eligibleAlternatives(inputs.startTE, inputs.route.context, proPermit).filter(
+        ({ key }) => !item.variants[key]
+      );
+      const alternatives: Partial<Record<AlternativeKey, AlternativeResult>> = {};
+      if (eligible.length > 0) {
+        computingAlternativesFor.value = i;
+        await pause();
+        for (const { key, options } of eligible) {
+          if (stale()) return;
+          const result = await runAlternativeRoute(inputs.route, options, pause, stale);
+          if (stale()) return;
+          if (result) alternatives[key] = result;
+        }
+      }
+      if (stale()) return;
+      // Through the reactive proxy, so the badges and the dropdown render.
+      const target = ascensionChain.value[i];
+      target.variants = { ...target.variants, ...alternatives };
+      target.alternativesChecked = true;
+    }
+    if (token === alternativesToken) computingAlternativesFor.value = null;
+  };
+
   const generate = async (onComplete?: () => void) => {
     if (isGenerating.value) return;
     isGenerating.value = true;
+    cancelAlternatives();
     simulationError.value = null;
     generateProgress.value = 'Initializing simulation...';
 
@@ -282,10 +409,16 @@ export function useAscensionGenerator() {
       // RecalculationOverlay — the auto planner uses its own progress indicator.
       actionsStore.setInitialSnapshot(initialSnapshot, { silent: true });
 
+      // The player's schedule (lib/availability), compiled once for the whole chain; undefined when off.
+      const availability = availabilityStore.compiledFrom(absStartTime);
+      const withAvailability = { availability };
+
       const initialParamsToSave = {
         startDate: startDate.value,
         startTime: startTime.value,
         teEarned: { ...truthEggsStore.teEarned },
+        availability: availabilityStore.activeKey,
+        researchInstructions: autoPlannerStore.researchInstructions,
       };
 
       const lastA1 = ascensionChain.value[0];
@@ -294,7 +427,9 @@ export function useAscensionGenerator() {
         !lastA1.initialParams ||
         startDate.value !== lastA1.initialParams.startDate ||
         startTime.value !== lastA1.initialParams.startTime ||
-        JSON.stringify(truthEggsStore.teEarned) !== JSON.stringify(lastA1.initialParams.teEarned);
+        JSON.stringify(truthEggsStore.teEarned) !== JSON.stringify(lastA1.initialParams.teEarned) ||
+        (lastA1.initialParams.availability ?? '') !== availabilityStore.activeKey ||
+        (lastA1.initialParams.researchInstructions ?? false) !== autoPlannerStore.researchInstructions;
 
       const firstDiffIdx = initialParamsDirty
         ? 0
@@ -318,10 +453,15 @@ export function useAscensionGenerator() {
         const lastValidSummary = pickVariantSummary(
           lastValid, autoPlannerStore.planVariantOverrides, autoPlannerStore.endTimeOverrides
         );
+        const lastValidActions = pickVariant(
+          lastValid.variants, autoPlannerStore.planVariantOverrides[lastValid.index], !!autoPlannerStore.endTimeOverrides[lastValid.index]
+        ).actions;
 
         const baseBackupState = createBaseEngineState(null);
-        currentBaseState = deriveNextStartState(lastValidSummary, baseBackupState);
-        currentStartTime = lastValidSummary.endTime;
+        // The next prestige waits for the player's schedule, the farm laying on meanwhile.
+        const next = holdNextPrestige(lastValidSummary, lastValidActions, withAvailability);
+        currentBaseState = deriveNextStartState(next.chainFrom, baseBackupState);
+        currentStartTime = next.startTime;
         currentSummary = lastValidSummary;
 
         if (firstDiffIdx < loops && effectiveTargets[firstDiffIdx] <= currentSummary!.endTE) {
@@ -348,8 +488,12 @@ export function useAscensionGenerator() {
         const t_asc = performance.now();
 
         const stepLoadoutInputs = resolveLoadoutInputs(i);
+        // A prestige starts a build, so the first one waits for an available moment too (later ones
+        // were already held by `holdNextPrestige`). Continue doesn't prestige, so it keeps `currentStartTime`.
+        const prestigeStart = i === 0 ? prestigeStartAt(withAvailability, currentStartTime) : currentStartTime;
         const currentContext = getSimulationContext();
-        currentContext.ascensionStartTime = currentStartTime;
+        currentContext.availability = availability;
+        currentContext.ascensionStartTime = prestigeStart;
         currentContext.planStartOffset = 0;
         if (stepLoadoutInputs) currentContext.loadoutInputs = stepLoadoutInputs;
 
@@ -400,18 +544,38 @@ export function useAscensionGenerator() {
         const variants: ChainedAscension['variants'] = {};
         for (let vIdx = 0; vIdx < survivingVariants.length; vIdx++) {
           const variant = survivingVariants[vIdx];
-          const key: VariantKey = variant.attemptTier13Unlock
-            ? (`${variant.saleCount}-sale-tier13` as VariantKey)
-            : (`${variant.saleCount}-sale` as VariantKey);
+          const key = c3VariantKey(variant) as VariantKey;
 
           generateProgress.value =
             `Simulating A${i + 1} of ${loops} (build variant ${vIdx + 1} of ${survivingVariants.length})...`;
           await new Promise(resolve => setTimeout(resolve, 15));
 
           variants[key] = runAscensionFromC3Variant(
-            currentBaseState, preC3, variant, currentContext, currentStartTime,
+            currentBaseState, preC3, variant, currentContext, prestigeStart,
             `asc_${i}`, stepTargetTE, stepEndTime
           );
+        }
+
+        // A selected shift-saving route is simulated now (not in the background pass) so the chain
+        // continues from it.
+        const routeInputs: RouteInputs | null = stepTargetTE === undefined && stepEndTime === undefined ? null : {
+          startState: currentBaseState,
+          context: currentContext,
+          startTime: prestigeStart,
+          targetTE: stepTargetTE,
+          targetEndTime: stepEndTime,
+          skipTier13: ascensionStartTE < TIER_13_MIN_STARTING_TE,
+          id: `asc_${i}_alt`,
+        };
+        const overrideKey = autoPlannerStore.planVariantOverrides[i];
+        if (isAlternativeKey(overrideKey) && routeInputs) {
+          const options = alternativeOptions(overrideKey, currentContext, initialStateStore.proPermit);
+          if (options) {
+            generateProgress.value = `Simulating A${i + 1} of ${loops} (${ALTERNATIVE_LABELS[overrideKey]})...`;
+            const pause = () => new Promise<void>(resolve => setTimeout(resolve, 15));
+            const routeResult = await runAlternativeRoute(routeInputs, options, pause, () => false);
+            if (routeResult) variants[overrideKey] = routeResult;
+          }
         }
 
         let result3SkippedReason: string | null = null;
@@ -446,6 +610,7 @@ export function useAscensionGenerator() {
             continueState.lastStepTime = 0;
 
             const continueContext = getSimulationContext();
+            continueContext.availability = availability;
             continueContext.ascensionStartTime = currentStartTime;
             continueContext.planStartOffset = 0;
             if (stepLoadoutInputs) continueContext.loadoutInputs = stepLoadoutInputs;
@@ -498,12 +663,14 @@ export function useAscensionGenerator() {
         if (i === 0) chainItem.initialParams = initialParamsToSave;
         // Tag the last item when it was silently added to cover the 490-TE milestone.
         if (forced490 && i === loops - 1) chainItem.forcedTarget490 = true;
+        if (routeInputs) alternativeInputs.set(chainItem, { route: routeInputs, startTE: ascensionStartTE });
         newChain.push(chainItem);
 
         if (i < loops - 1) {
           const baseBackupState = createBaseEngineState(null);
-          currentBaseState = deriveNextStartState(currentSummary, baseBackupState);
-          currentStartTime = currentSummary.endTime;
+          const next = holdNextPrestige(currentSummary, best.actions, withAvailability);
+          currentBaseState = deriveNextStartState(next.chainFrom, baseBackupState);
+          currentStartTime = next.startTime;
 
           if (effectiveTargets[i + 1] <= currentSummary.endTE) {
             throw new Error(
@@ -520,6 +687,8 @@ export function useAscensionGenerator() {
       }
 
       ascensionChain.value = newChain;
+      // Shift-saving badges fill in afterwards, one ascension at a time (not awaited).
+      void computeAlternatives();
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (message !== 'validation_error') {
@@ -544,6 +713,7 @@ export function useAscensionGenerator() {
     endTimeOverrides: { ...autoPlannerStore.endTimeOverrides },
     loadoutInputs: autoPlannerStore.loadoutInputs ? JSON.parse(JSON.stringify(autoPlannerStore.loadoutInputs)) : null,
     loadoutOverrides: JSON.parse(JSON.stringify(autoPlannerStore.loadoutOverrides)),
+    availability: availabilityStore.active ? JSON.parse(JSON.stringify(availabilityStore.active)) : null,
     initialState: {
       epicResearchLevels: { ...initialStateStore.epicResearchLevels },
       colleggtibleTiers: { ...initialStateStore.colleggtibleTiers },
@@ -680,6 +850,10 @@ export function useAscensionGenerator() {
   };
 
   const handleSetPlanVariant = (idx: number, variant: VariantKey) => {
+    const previous = autoPlannerStore.planVariantOverrides[idx];
+    const { [idx]: replaced, ...others } = autoPlannerStore.replacedVariants;
+    const pinned = isAlternativeKey(previous) ? replaced : previous;
+    autoPlannerStore.replacedVariants = isAlternativeKey(variant) && pinned ? { ...others, [idx]: pinned } : others;
     autoPlannerStore.planVariantOverrides = {
       ...autoPlannerStore.planVariantOverrides,
       [idx]: variant,
@@ -714,6 +888,7 @@ export function useAscensionGenerator() {
   // a small tweak elsewhere usually wants them kept.
   const regeneratePlan = (onComplete?: () => void, opts: { clearLoadoutOverrides?: boolean } = {}) => {
     autoPlannerStore.planVariantOverrides = {};
+    autoPlannerStore.replacedVariants = {};
     autoPlannerStore.endTimeOverrides = {};
     if (opts.clearLoadoutOverrides ?? true) autoPlannerStore.loadoutOverrides = {};
     // Without a start-time override the plan starts now. Resampled only here, on a fresh generate:
@@ -749,6 +924,7 @@ export function useAscensionGenerator() {
     validationErrorMessage,
     copySuccess,
     bestResults,
+    computingAlternativesFor,
     generate,
     regeneratePlan,
     copySummary,
