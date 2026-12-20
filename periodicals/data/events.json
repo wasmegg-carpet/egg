@@ -30330,6 +30330,15 @@
     "ultra": false
   },
   {
+    "endTimestamp": 1797786000,
+    "id": "ultra-12-19",
+    "message": "2x GIFTS!",
+    "multiplier": 2,
+    "startTimestamp": 1797699600,
+    "type": "gift-boost",
+    "ultra": true
+  },
+  {
     "endTimestamp": 1797872400,
     "id": "event-12-19-2",
     "message": "4x PIGGY GROWTH!",
@@ -30339,12 +30348,12 @@
     "ultra": false
   },
   {
-    "endTimestamp": 1797786000,
-    "id": "ultra-12-19",
-    "message": "2x GIFTS!",
-    "multiplier": 2,
-    "startTimestamp": 1797699600,
-    "type": "gift-boost",
-    "ultra": true
+    "endTimestamp": 1797872400,
+    "id": "event-12-20",
+    "message": "35% OFF EPIC RESEARCH!!",
+    "multiplier": 0.65,
+    "startTimestamp": 1797786000,
+    "type": "epic-research-sale",
+    "ultra": false
   }
 ]
