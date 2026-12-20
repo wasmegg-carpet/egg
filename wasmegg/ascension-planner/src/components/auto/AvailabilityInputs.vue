@@ -22,9 +22,7 @@
     </div>
     <div v-if="open" class="rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
       <p class="mb-4 text-[11px] leading-relaxed text-slate-500">
-        When you're available, the plan can do anything. In <b>shifts only</b> time it only shifts between eggs while waiting for TE
-        (one tap after an alarm); build-phase buying and prestiges wait. In <b>unavailable</b> time nothing happens. Time limits
-        like C1's 30 minutes count available time only.
+        <b>Shifts only:</b> the plan only shifts eggs. <b>Unavailable:</b> nothing happens.
       </p>
       <AvailabilityEditor v-model="schedule" />
     </div>

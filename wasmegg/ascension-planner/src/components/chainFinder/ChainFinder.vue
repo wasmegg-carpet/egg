@@ -18,14 +18,6 @@
 
     <StandardPermitWarning tool="Chain Finder" />
 
-    <p class="text-xs text-slate-500 mb-6">
-      Every ascension a maxed account can make was simulated ahead of time, from every TE at every hour of the week, so
-      finding a route is arithmetic: it tries every stop at every TE, with up to {{ MAX_ASCENSIONS }} ascensions. Every
-      prestige is a fresh build on the next whole hour (or later, when waiting for eggs gets you there sooner), on the
-      best table the store has for your gear: your own, one built on the same gear, one built for your delivery set, or
-      the maxed one. Weaker earnings artifacts are allowed for (the table is read lower by the Clothed TE they give up).
-    </p>
-
     <fieldset :disabled="store.status === 'running'" class="min-w-0 space-y-6 disabled:opacity-50">
       <section>
         <h3 class="text-sm font-bold text-slate-800 mb-2">Target</h3>
@@ -60,7 +52,7 @@
               :disabled="store.oneDay.te <= store.startTE"
               :title="
                 store.oneDay.te <= store.startTE
-                  ? `You're past it: from ${store.oneDay.te} TE every prestige as the sale starts is a one-day build.`
+                  ? `You're already past ${store.oneDay.te} TE.`
                   : ''
               "
               @click="store.targetTE = store.oneDay.te"
@@ -69,12 +61,8 @@
             </button>
           </div>
           <p v-if="store.oneDay && store.targetTE === store.oneDay.te" class="mt-2 text-[11px] text-slate-500">
-            A one-day build: from {{ store.oneDay.te }} TE, a prestige as the Research Sale starts (Friday 9:00 AM
-            Pacific) buys every research and vehicle before the sale ends, so the ascension runs at full delivery rate
-            from the next day. {{ store.oneDay.base }} TE on perfect earnings artifacts<template
-              v-if="store.oneDay.shift > 0"
-              >, plus {{ store.oneDay.shift.toFixed(2) }} Clothed TE for yours</template
-            ><template v-if="store.oneDay.source === 'table'">, read from the loaded table</template>.
+            A one-day build: from {{ store.oneDay.te }} TE, a prestige as the Research Sale starts buys every research and vehicle
+            before the sale ends.
           </p>
         </template>
         <div v-else class="text-xs text-slate-600 space-y-2">
@@ -100,34 +88,22 @@
           >
             <div class="flex flex-wrap items-start gap-3">
               <div class="min-w-0 grow basis-64">
-                <span class="font-black">Current ascension detected:</span>
-                {{ store.current.claimedTE }} TE claimed + {{ store.current.pendingTE }} pending |
-                {{ formatNumber(store.current.elr * 3600) }}/hr delivery rate |
-                {{ formatNumber(store.current.catchUpEggs) }} eggs laid since last sync accounted for.
+                <span class="font-black">Current ascension:</span>
+                {{ store.current.claimedTE }} TE + {{ store.current.pendingTE }} pending ·
+                {{ formatNumber(store.current.elr * 3600) }}/hr
               </div>
               <RefreshBackupButton />
             </div>
             <div class="mt-0.5 text-[11px] text-indigo-700/80">
               On {{ VIRTUE_EGG_NAMES[store.current.egg]
-              }}<template v-if="store.current.buildStep"
-                >, part-way through the build: continuing finishes it from {{ store.current.buildStep }}</template
-              >.
-              <template v-if="store.current.pendingTE > store.current.pendingAtBackup">
-                {{ store.current.pendingAtBackup }} pending in the backup, +{{
-                  store.current.pendingTE - store.current.pendingAtBackup
-                }}
-                from the eggs laid since.
-              </template>
+              }}<template v-if="store.current.buildStep">, mid-build at {{ store.current.buildStep }}</template>.
               <template v-if="store.current.lastSync">
                 Backup from {{ showTime(store.current.lastSync) }} ({{ formatDuration(syncAge) }} ago).
               </template>
-              <template v-else>No backup time in the save, so nothing was added for time since.</template>
             </div>
           </div>
-          <div v-else class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-            No ascension in progress in your save ({{ store.saveTE }} TE), so every route starts with a prestige on the
-            next whole hour.
-            <RefreshBackupButton class="ml-2" />
+          <div v-else>
+            <RefreshBackupButton />
           </div>
         </template>
 
@@ -162,31 +138,15 @@
           </div>
           <p class="text-[11px] text-slate-400">
             <template v-if="store.forcedKind === 'te'">
-              Continues your current ascension<template v-if="store.current?.buildStep">
-                (finishing its build from {{ store.current.buildStep }})</template
-              >
-              to {{ store.hypotheticalTE ?? '…' }} TE, however long that takes, then prestiges.
-              <template v-if="store.waitForEggs">
-                The prestige may wait for a better hour, but not long enough to earn the next TE.
-              </template>
+              Continues your current ascension to {{ store.hypotheticalTE ?? '…' }} TE.
             </template>
             <template v-else-if="store.forcedKind === 'date'">
               <template v-if="store.current">
-                Continues your current ascension<template v-if="store.current.buildStep">
-                  (finishing its build from {{ store.current.buildStep }})</template
-                >
-                until {{ showTime(store.forcedAt) }}, then prestiges with whatever TE it has by then.
+                Continues your current ascension until {{ showTime(store.forcedAt) }}, then prestiges.
               </template>
-              <template v-else>
-                No ascension in progress in your save, so every route starts with a prestige at
-                {{ showTime(store.forcedAt) }} from your save's {{ store.saveTE }} TE.
-              </template>
-              Blocked hours and dates don't move it.
             </template>
             <template v-else-if="store.hypotheticalUseDate && store.hypotheticalUseTE">
-              Ignores your save: a fresh prestige on the first whole hour from then, with each egg's count exactly on
-              its last threshold. Untick one to continue your save's current ascension to that TE, or until that date,
-              instead.
+              Starts fresh and ignores your save. Untick one to continue your current ascension instead.
             </template>
           </p>
         </div>
@@ -243,10 +203,10 @@
       </span>
       <span v-else-if="store.problem" class="text-xs text-amber-700">{{ store.problem }}</span>
       <span v-else-if="store.storeStonesImperfect" class="text-xs font-bold text-red-700">
-        ⚠ This store table wasn't built on perfect stones (see below)
+        ⚠ Table not built on perfect stones
       </span>
       <span v-else-if="store.stoneComparison" class="text-xs text-amber-700">
-        Your delivery stones differ from this table's (see below)
+        Your stones don't match this table
       </span>
     </div>
 
@@ -283,12 +243,11 @@
       role="alert"
     >
       <div class="font-black uppercase tracking-wider text-[11px]">
-        ⚠ This store table wasn't built on perfect stones
+        ⚠ Table not built on perfect stones
       </div>
       <p class="mt-1">
-        Store tables should have 12 T4 tachyon and 12 T4 quantum stones. This one has tachyon
-        {{ familyStonesText(stoneTable, 'tachyon') }} and quantum {{ familyStonesText(stoneTable, 'quantum') }}, so it
-        may not match what you'd expect from the store. You can still search with it; please report it.
+        This table should use 12 T4 tachyon and quantum but has {{ familyStonesText(stoneTable, 'tachyon') }} and
+        {{ familyStonesText(stoneTable, 'quantum') }}. Please report it.
       </p>
     </div>
 
@@ -296,18 +255,15 @@
       v-if="store.tableStatus === 'ready' && store.stoneComparison"
       class="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"
     >
-      <div class="font-bold">Your delivery stones aren't this table's, so its routes may not be realistic</div>
+      <div class="font-bold">Your stones don't match this table</div>
       <p class="mt-1">
         <template v-if="rateGap !== null">
-          At the research its builds wait with, your stones give this table's delivery artifacts
-          {{ formatNumber(store.stoneComparison.mineRate! * 3600) }}/hr against its
-          {{ formatNumber(store.stoneComparison.tableRate! * 3600) }}/hr ({{ rateGap > 0 ? '+' : ''
-          }}{{ rateGap.toFixed(1) }}%), so the routes are likely
-          {{ rateGap < 0 ? 'faster than you can do' : 'slower than you can do' }}.
+          Your stones deliver {{ Math.abs(rateGap).toFixed(1) }}% {{ rateGap < 0 ? 'slower' : 'faster' }} than this
+          table assumes, so its routes will be off.
         </template>
-        Chain Finder doesn't correct for this.
+        <template v-else>Its routes will be off.</template>
         <template v-if="store.stoneComparison.mine.tachyon[4] + store.stoneComparison.mine.quantum[4] < 24">
-          A table built on your own stones (Table Builder, "My save's best") would fit.
+          Build a table on your own stones in the Table Builder.
         </template>
       </p>
       <table class="mt-2 text-[11px]">
@@ -382,7 +338,6 @@ import StandardPermitWarning from '@/components/StandardPermitWarning.vue';
 import SegmentedToggle from './SegmentedToggle.vue';
 import DateTimeZonePicker from 'ui/components/planners/DateTimeZonePicker.vue';
 import {
-  MAX_ASCENSIONS,
   MAX_TE,
   useChainFinderStore,
   type ChainFinderTargetMode,
@@ -435,10 +390,7 @@ const artifactsOpen = ref(false);
 const shiftTitle = computed(() => {
   const shift = store.earningsShift;
   const te = store.startTE;
-  return (
-    `Tables are built on maxed earnings artifacts. Yours earn ${shift.toFixed(2)} TE less, so the table is read that ` +
-    `much lower: your ${te} TE uses start TE ${Math.floor(te - shift)}'s row, and a table has to reach that low to cover you.`
-  );
+  return `Your earnings artifacts are ${shift.toFixed(2)} TE short of maxed, so ${te} TE searches like ${Math.floor(te - shift)} TE.`;
 });
 
 const artifactsSummary = computed(() => {

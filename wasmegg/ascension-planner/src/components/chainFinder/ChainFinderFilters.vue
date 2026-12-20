@@ -63,14 +63,13 @@
         <div class="mb-2 flex flex-wrap items-baseline gap-2">
           <h4 class="text-xs font-bold text-slate-700">Your week</h4>
           <span class="text-[11px] text-slate-400">
-            Comes from the table you search with: its builds, shifts and prestiges keep to the week it was built for.
+            Set by the table.
           </span>
         </div>
         <AvailabilityEditor v-if="tableWeek" :model-value="tableWeek" mode="hours" readonly />
         <p v-else class="text-[11px] text-slate-500">
           {{ store.header ? 'This table assumes you’re always available.' : 'No table loaded yet.' }}
-          To have your hours kept, build a table for your week in the <b>Table Builder</b>, save it to your cloud
-          library, and pick it under the search button.
+          To use your own hours, build a table in the <b>Table Builder</b> and pick it here.
         </p>
       </div>
 
@@ -78,8 +77,7 @@
         <div class="mb-2 flex flex-wrap items-baseline gap-2">
           <h4 class="text-xs font-bold text-slate-700">Dates</h4>
           <span class="text-[11px] text-slate-400">
-            Days you can't build on. A route never starts a build that would run into one (prestiges wait until a
-            build fits), and on <b>Unavailable</b> days shifts wait too. The Auto planner uses the same dates.
+            Days you can't play. Routes won't build on them. These dates are shared with the Auto planner.
           </span>
         </div>
         <label class="mb-3 flex cursor-pointer items-center gap-2">
@@ -89,8 +87,7 @@
         </label>
         <AvailabilityEditor v-model="availability.schedule" mode="dates">
           <template #dates-help>
-            Pick one date, or a from and to date for a vacation. A date's level applies to the whole day, read in the
-            time zone above.
+            Pick a date or a range.
           </template>
         </AvailabilityEditor>
       </div>

@@ -47,7 +47,7 @@
       <div
         v-if="totals.adjustments > 0"
         class="summary-item"
-        title="Times the plan waited for your availability schedule: a purchase, shift or prestige held until you're available"
+        title="Times the plan waited for your schedule"
       >
         <span class="summary-label">Availability</span>
         <span class="summary-value text-amber-700">Adjusted {{ totals.adjustments }}×</span>

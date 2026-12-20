@@ -20,8 +20,7 @@
 
     <h3 class="text-sm font-bold text-slate-800 mb-1">Delivery artifacts</h3>
     <p class="text-xs text-slate-500 mb-4">
-      Choose the metronome, compass, and gusset you deliver with. The set's fourth artifact is a 3-slot stone
-      holder.
+      Pick your metronome, compass and gusset.
     </p>
     <fieldset :disabled="store.status === 'running'" class="min-w-0 disabled:opacity-50">
       <DeliveryArtifactPicker v-model="store.deliverySelection" />
@@ -29,21 +28,19 @@
 
     <h3 class="text-sm font-bold text-slate-800 mt-8 mb-1">Delivery stones</h3>
     <p class="text-xs text-slate-500 mb-3">
-      Tachyon and quantum stones set the delivery rate. Store tables are built on perfect ones, 12 T4 of each. Build on
-      your save's best 12 of each for a table of your own; lunar and shell stones stay perfect, since Chain Finder
-      already reads weaker earnings gear as a lower start TE.
+      Store tables use 12 T4 tachyon and quantum. Pick "My save's best" to use your own.
     </p>
     <fieldset :disabled="store.status === 'running'" class="min-w-0 disabled:opacity-50 space-y-2">
       <SegmentedToggle v-model="store.stonesMode" :options="stonesModes" />
       <p v-if="store.stonesMode === 'save'" class="text-[11px]">
         <template v-if="!store.saveDeliveryStones">
           <span class="text-amber-700">
-            Load your save above to use its stones; until then this builds on perfect ones.
+            Load your save to use its stones.
           </span>
         </template>
         <template v-else-if="!store.deliveryStones">
           <span class="text-slate-500">
-            Your save already has perfect tachyon and quantum stones: this is a perfect table.
+            Your stones are already perfect.
           </span>
         </template>
         <template v-else>
@@ -52,7 +49,7 @@
             {{ familyStonesText(store.deliveryStones, 'quantum') }}.
           </span>
           <span class="block text-amber-700">
-            For your own use (a file or your cloud library): the store only takes tables built on perfect stones.
+            The store only takes tables built on perfect stones.
           </span>
         </template>
       </p>
@@ -60,11 +57,7 @@
 
     <h3 class="text-sm font-bold text-slate-800 mt-8 mb-1">Availability</h3>
     <p class="text-xs text-slate-500 mb-3">
-      Build a table for your week: prestiges and build-phase buying only happen in your <b>Available</b> hours,
-      and TE-phase shifts wait out your <b>Unavailable</b> ones. Paint the hours in your own time zone; the table
-      stores them in Pacific time for you. Save the table to your cloud library and pick it in Chain Finder to search
-      with your week. Specific dates (a vacation) aren't part of a table: set them in Chain Finder, which applies
-      them when it searches.
+      Build a table around your weekly schedule. Set vacation dates in Chain Finder.
     </p>
     <fieldset :disabled="store.status === 'running'" class="min-w-0 disabled:opacity-50">
       <label class="mb-3 flex cursor-pointer items-center gap-2">
@@ -77,10 +70,7 @@
 
     <h3 class="text-sm font-bold text-slate-800 mt-8 mb-1">Lookup table</h3>
     <p class="text-xs text-slate-500 mb-4">
-      Simulates every hour of the week for each start TE on a maxed account with this delivery set, then downloads
-      the table as a .bin file. Its earnings artifacts are always the maxed set: Chain Finder reads weaker ones as a
-      lower start TE, so a table for them has to reach lower than your TE (below). A table already built for this set (the stored one, or a file) can be extended
-      instead: only the start TEs it lacks are simulated.
+      Simulates every start TE at every hour of the week. Existing tables can be extended.
     </p>
     <ExistingTablePanel class="mb-4" />
     <ExtendTablePanel class="mb-4" />

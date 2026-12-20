@@ -44,16 +44,15 @@
 
     <p v-if="saveRow && saveRow.te >= TABLE_BUILDER_MIN_TE" :class="saveCovered ? 'text-slate-500' : 'text-amber-800'">
       <template v-if="saveRow.row < saveRow.te">
-        Your save is at {{ saveRow.te }} TE. Tables are built on maxed earnings artifacts, and yours earn
-        {{ saveRow.shift.toFixed(2) }} TE less, so Chain Finder reads you from start TE <strong>{{ saveRow.row }}</strong>.
+        Your earnings artifacts aren't maxed, so your save searches from <strong>{{ saveRow.row }}</strong> TE.
       </template>
-      <template v-else>Your save is at {{ saveRow.te }} TE, with maxed earnings artifacts.</template>
+      <template v-else>Your save is at {{ saveRow.te }} TE.</template>
       <template v-if="saveCovered"> This table covers it.</template>
       <template v-else-if="saveRow.row < TABLE_BUILDER_MIN_TE">
-        That's below the lowest start TE a table can have, so build from {{ TABLE_BUILDER_MIN_TE }}.
+        That's below the minimum, so start at {{ TABLE_BUILDER_MIN_TE }}.
       </template>
       <template v-else>
-        Set the lowest start TE to {{ saveRow.row }} or below to search from it.
+        Set the lowest start TE to {{ saveRow.row }} to cover it.
         <button
           type="button"
           class="ml-1 font-bold text-emerald-700 hover:underline"
@@ -62,7 +61,6 @@
           Use {{ saveRow.row }}
         </button>
       </template>
-      Changing artifacts in Chain Finder's Artifacts &amp; stones moves this row.
     </p>
 
     <p v-if="!store.rangeValid" class="text-red-600">
@@ -70,11 +68,8 @@
       highest.
     </p>
     <p v-else class="text-slate-500">
-      Start TEs above {{ TABLE_BUILDER_DEFAULT_TOP }} are <strong>only</strong> needed for a route whose
-      <strong>start</strong> TE is above {{ TABLE_BUILDER_DEFAULT_TOP }}. A route that starts at or below
-      {{ TABLE_BUILDER_DEFAULT_TOP }} still plans all the way to 490 TE, since Chain Finder never stops to ascend above
-      {{ TABLE_BUILDER_DEFAULT_TOP }}. No player can pass {{ TABLE_BUILDER_DEFAULT_TOP }} TE before mid-July 2027, so
-      building higher before then is wasted time. Any table extends later in either direction.
+      You only need start TEs above {{ TABLE_BUILDER_DEFAULT_TOP }} if you're already past
+      {{ TABLE_BUILDER_DEFAULT_TOP }}. Nobody can get there before mid-July 2027.
     </p>
 
     <div v-if="store.uploaded" class="flex items-center gap-2 text-slate-700">

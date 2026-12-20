@@ -45,7 +45,7 @@ import { compareDeliveryStones, storeTableImperfect } from '@/lib/chainFinder/de
 import { colleggtibleChanges as colleggtibleChangesSince } from '@/lib/chainFinder/colleggtibleChanges';
 import { simChangesSince } from '@/lib/chainFinder/simChanges';
 import { fetchOneDayBuilds, oneDaySetFor, oneDayStale, oneDayTarget, type OneDayBuilds } from '@/lib/chainFinder/oneDayBuilds';
-import { getArtifact, getOptimalEarningsSet } from '@/lib/artifacts';
+import { getOptimalEarningsSet } from '@/lib/artifacts';
 import { readCurrentAscension, type CurrentAscension } from '@/lib/chainFinder/currentAscension';
 import type { BuildStep } from '@/auto/buildStep';
 import type { ContinueBuildInput } from '@/lib/chainFinder/continueBuilds';
@@ -561,7 +561,6 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
    *  worked out once per id; the id never leaves the page. */
   let ownName: { id: string; name: Promise<string> } | null = null;
 
-  const labelOf = (id: string) => getArtifact(id)?.label ?? id;
 
   /** `loadout`'s delivery set, as the table is picked by it: the fixed one, or the one the inventory
    *  would wear. */
@@ -618,7 +617,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
                 await loadBytes(ownBytes, entry.name);
                 return;
               }
-              tableNote.value = `Your own table is out of date for your save (its ${changes.join(', ')} changed); using the best other table.`;
+              tableNote.value = `Your table is out of date (${changes.join(', ')} changed). Using the next best one.`;
             }
           }
         }
@@ -677,12 +676,11 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
               deliveryIds
             )
           : null;
-        const sendIt = 'build one with the Table Builder and send it to joobrainie to upload.';
+        const sendIt = 'To add yours, build it in the Table Builder and send it to joobrainie.';
         if (match && !match.exact) {
-          const swaps = match.differs.map(d => `${labelOf(d.table)} instead of ${d.mine ? labelOf(d.mine) : 'none'}`);
-          tableNote.value = `No table for your exact delivery set, so this is the closest (${swaps.join(', ')}). For an exact one, ${sendIt}`;
+          tableNote.value = `No exact table for your delivery set. Using the closest one. ${sendIt}`;
         } else if (entries && !match) {
-          tableNote.value = `No table close to your delivery set, so this is the maxed one. For yours, ${sendIt}`;
+          tableNote.value = `No table close to your delivery set. Using the maxed table. ${sendIt}`;
         }
         if (match && match.entry.kind !== 'maxed') {
           try {
@@ -753,14 +751,11 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     const row = rowFor(te);
     if (!Number.isInteger(te) || (!canContinue && (row < h.from || row > h.to)))
       return row === te
-        ? `The table covers start TEs ${h.from}–${h.to}; you start at ${te}. Extend it to cover that in the Table Builder.`
-        : `The table covers start TEs ${h.from}–${h.to}. You start at ${te}, but tables are built on maxed earnings ` +
-            `artifacts and yours earn ${earningsShift.value.toFixed(2)} TE less, so Chain Finder reads your ${te} as ` +
-            `row ${row}. ` +
-            (row < TABLE_BUILDER_MIN_TE
-              ? `Tables start no lower than ${TABLE_BUILDER_MIN_TE}, so a fresh prestige can't be searched from here ` +
-                `with these artifacts${current.value ? ': start Right now to continue your current ascension instead' : ''}.`
-              : `In the Table Builder, set the lowest start TE to ${row} or below and extend this table.`);
+        ? `This table covers ${h.from}–${h.to} TE and you're at ${te}. Extend it in the Table Builder.`
+        : row < TABLE_BUILDER_MIN_TE
+          ? `Your artifacts put you below ${TABLE_BUILDER_MIN_TE} TE, the lowest a table goes.` +
+            (current.value ? ' Use Right now to continue your current ascension.' : '')
+          : `This table doesn't go low enough for your artifacts. Extend it down to ${row} in the Table Builder.`;
     if (mode.value === 'te' && !(Number.isInteger(targetTE.value) && targetTE.value > te && targetTE.value <= MAX_TE))
       return `Pick a target TE above ${te}, up to ${MAX_TE}.`;
     if (mode.value === 'date' && !(deadline.value > startAt(Date.now() / 1000)))
@@ -778,7 +773,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     if (saveTE.value === null)
       return hypotheticalUseDate.value && hypotheticalUseTE.value
         ? ''
-        : 'Without a save there is no ascension to continue: give both a date and a TE.';
+        : 'No save loaded. Pick both a date and a TE.';
     const now = Date.now() / 1000;
     if (forcedKind.value === 'date' && !(forcedAt.value > now)) return 'Pick a prestige date in the future.';
     if (forcedKind.value !== 'te') return '';
@@ -792,9 +787,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     const row = rowFor(at);
     if ((mode.value === 'date' || at < targetTE.value) && (row < h.from || row > h.to))
       return (
-        `The table covers start TEs ${h.from}–${h.to}, so it can't plan a prestige at ${at} TE` +
-        (row === at ? '.' : ` (read as row ${row} with your earnings artifacts).`) +
-        ' Extend it in the Table Builder.'
+        `This table doesn't cover a prestige at ${at} TE. Extend it in the Table Builder.`
       );
     return '';
   }
@@ -815,17 +808,15 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
     const useful = USEFUL_STOP_MAX + Math.ceil(shift);
     const warnings: string[] = [];
     const lastStop = Math.min(useful, target - 1);
-    const extend = "Raise the table's highest start TE in the Table Builder to search them.";
     if (startTE.value > top && target > startTE.value)
       warnings.push(
-        `This table's start TEs stop at ${top} and you're at ${startTE.value}, so routes can only continue your ` +
-          `current ascension to ${target} TE: any route that ascends again on the way isn't searched. ${extend}`
+        `This table stops at ${top} TE, so routes can only continue your current ascension. ` +
+          'Extend it in the Table Builder to search more.'
       );
     else if (target > top + 1 && top < lastStop)
       warnings.push(
-        `This table's start TEs stop at ${top}, so no ascension in these routes starts above ${top}: the last one ` +
-          `runs from ${top} or below all the way to ${target} TE. Routes that ascend again between ${top + 1} and ` +
-          `${lastStop} aren't searched and could be faster. ${extend}`
+        `This table stops at ${top} TE, so routes can't ascend between ${top + 1} and ${lastStop}. ` +
+          'Extending it might find faster ones.'
       );
     return warnings;
   });

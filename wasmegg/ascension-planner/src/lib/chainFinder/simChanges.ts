@@ -44,17 +44,17 @@ export const SIM_CHANGES: SimChange[] = [
   {
     commit: 'c714830c',
     date: '2026-12-01T21:48:46-06:00',
-    note: 'Added the buy-now build: once the 1-sale build reaches full delivery rate, the rest is bought at full price before the sale instead of waiting for it, and the 2- and 3-sale builds are dropped. From about 305 to 345 TE (by start time) up, builds starting outside the sale finish up to about 89 hours sooner; below that, nothing changes.',
+    note: 'Added the buy-now build.',
   },
   {
     commit: '0f14aac5',
     date: '2026-12-05T09:27:05-06:00',
-    note: "C1 no longer stops buying early when its best-ranked research can't be saved up for in the time left: it skips to the next-best one. Fixes C1s that ended after 7 to 11 minutes (seen at 240, 345 and 350 TE); elsewhere total times change by under 0.01%.",
+    note: 'C1 no longer stops buying early.',
   },
   {
     commit: '1bc31a27',
     date: '2026-12-06T20:39:25-06:00',
-    note: "Every build now ends right after its last purchase: C3 no longer waits for a sale with nothing left to buy, and K3 no longer waits on Kindness until the last sale ends. Only short ascensions of about 10 TE or fewer change, finishing up to 85 hours sooner (often a sale's 24 hours).",
+    note: 'Builds now end right after their last purchase.',
   },
 ];
 

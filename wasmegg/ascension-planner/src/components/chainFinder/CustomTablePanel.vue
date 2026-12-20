@@ -85,14 +85,15 @@
           :disabled="!!custom.state.busy"
           @click="custom.full.value ? openReplace() : custom.savePicked()"
         >
-          {{ custom.full.value ? 'Replace one of your saved tables with this one' : 'Save this table to your cloud library' }}
+          {{
+            custom.full.value
+              ? 'Replace a saved table with this one'
+              : `Save to cloud library (${custom.entries.value.length}/${MAX_CUSTOM_TABLES})`
+          }}
         </button>
-        <span class="text-slate-400">
-          so it's here on every device ({{ custom.entries.value.length }} of {{ MAX_CUSTOM_TABLES }} saved)
-        </span>
       </template>
       <span v-else-if="cloud.state.status === 'none'" class="text-slate-400">
-        To keep this table on every device, set up a cloud library in the Manual Planner's Plan Library.
+        Set up a cloud library in the Manual Planner to save tables.
       </span>
     </div>
 
@@ -114,8 +115,7 @@
     @cancel="replacing = false"
   >
     <p class="text-sm text-slate-600">
-      Your cloud library keeps {{ MAX_CUSTOM_TABLES }} tables. Pick one for
-      <span class="font-semibold text-slate-800">{{ custom.state.picked?.name }}</span> to replace, on all your devices:
+      Your library is full. Pick a table to replace:
     </p>
     <TableChoice v-model="replaceId" :entries="custom.entries.value" class="mt-3" />
   </CloudDialog>
@@ -130,8 +130,7 @@
     @cancel="removing = null"
   >
     <p class="text-sm text-slate-600">
-      This removes <span class="font-semibold text-slate-800">{{ removing.name }}</span> from your cloud library, on
-      all your devices. Download it first if you want to keep a copy.
+      Remove <span class="font-semibold text-slate-800">{{ removing.name }}</span> from your cloud library?
     </p>
   </CloudDialog>
 
@@ -151,25 +150,24 @@
   >
     <div v-if="incomingTable.info" class="space-y-3 text-sm text-slate-600">
       <p>
-        Someone shared a Chain Finder table with you:
-        <span class="font-semibold text-slate-800">{{ incomingTable.info.name }}</span>
-        <template v-if="incomingTable.info.table">
-          (start TEs {{ incomingTable.info.table.from }}–{{ incomingTable.info.table.to }}{{ incomingTable.info.table.silo ? ', silo mode' : '' }})</template
+        Shared table:
+        <span class="font-semibold text-slate-800">{{ incomingTable.info.name }}</span
+        ><template v-if="incomingTable.info.table"
+          >, TE {{ incomingTable.info.table.from }}–{{ incomingTable.info.table.to }}</template
         >.
-        <template v-if="incomingTable.info.kind === 'once'"> This is a one-time link: once used, it stops working.</template>
+        <template v-if="incomingTable.info.kind === 'once'"> This link only works once.</template>
       </p>
       <template v-if="ready">
         <label class="flex items-start gap-2 text-xs">
           <input v-model="saveImported" type="checkbox" class="mt-0.5 rounded border-gray-300 text-emerald-600" />
           <span>
-            Also save it to your tables{{ custom.full.value ? `, in place of one (you have ${MAX_CUSTOM_TABLES})` : '' }}.
+            Save to my tables
           </span>
         </label>
         <TableChoice v-if="saveImported && custom.full.value" v-model="replaceId" :entries="custom.entries.value" />
       </template>
       <p v-else class="text-xs text-slate-400">
-        You can search with it now. To keep it, set up a cloud library in the Manual Planner's Plan Library
-        {{ cloud.libraryLocked.value ? '(or open yours with your PIN)' : '' }} first.
+        To keep it, set up or unlock your cloud library.
       </p>
     </div>
     <p v-else-if="!incoming.state.error" class="text-sm text-slate-600">This share link has expired, was revoked, or was already used.</p>

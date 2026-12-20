@@ -134,7 +134,7 @@
                   <span class="font-bold text-slate-800">{{ answer.inProgress!.claimedTE }} → {{ route.legs[0].from }}</span>:
                   end your current ascension
                   <template v-if="route.legs[0].waited">{{ wait(route.legs[0]) }} after reaching {{ route.legs[0].from }} TE</template>
-                  <template v-else>{{ route.legs[0].held ? 'once a build fits your week and dates' : 'now' }}</template>, claiming
+                  <template v-else>{{ route.legs[0].held ? 'when you\'re available' : 'now' }}</template>, claiming
                   {{ route.legs[0].from - answer.inProgress!.claimedTE }} pending TE ({{ show(route.legs[0].start) }})
                 </li>
                 <li v-for="(leg, i) in route.legs" :key="i" class="flex gap-1">
@@ -165,7 +165,7 @@
                     </span>
                     <span v-if="!leg.continued && (leg.held || i === 0)" class="block">
                       <template v-if="i === 0 && endsInProgress(route)">the fresh build</template>
-                      <template v-else-if="leg.held">prestige waited until a build fit your week and dates</template>
+                      <template v-else-if="leg.held">waited for your schedule</template>
                       <template v-else-if="i === 0">{{ prestigeWord }}</template>
                     </span>
                   </span>
@@ -180,9 +180,7 @@
                   Open in AAP ↗
                 </button>
                 <span class="text-[10px] text-slate-400">
-                  New tab: these targets, start, waits and builds{{ answer.siloMode ? ', silo mode on' : '' }}. Sets the
-                  Auto planner's weekly hours to {{ answer.tableWeek ? "this table's week" : 'always available (this table’s)' }},
-                  keeping your dates
+                  Opens this route in a new tab.
                 </span>
               </div>
               <div class="ml-5 mt-2 flex flex-wrap items-center gap-2">
@@ -204,9 +202,7 @@
       </tbody>
     </table>
     <p v-if="anyOneDay" class="mt-2 text-[11px] text-slate-500">
-      <span class="font-black text-violet-600">⚡→</span> a one-day build: prestiged in the Research Sale with enough
-      TE to buy every research and vehicle before it ends, so that ascension runs at full delivery rate from the next
-      day.
+      <span class="font-black text-violet-600">⚡→</span> One-day build: everything bought in a single Research Sale.
     </p>
     </template>
   </div>
@@ -215,8 +211,6 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue';
 import RouteChain from './RouteChain.vue';
-import { describeSchedule } from '@/lib/availability/describe';
-import type { AvailabilitySchedule } from '@/lib/availability/schedule';
 import { lastTE, type Route, type RouteLeg } from '@/lib/chainFinder/routeFinder';
 import { MAX_ASCENSIONS, useChainFinderStore, type InstantAnswer } from '@/stores/chainFinder';
 import { formatDuration, formatNumber } from '@/lib/format';
@@ -253,8 +247,8 @@ const filterNote = computed(() => {
   if (store.ascensionCounts.length < MAX_ASCENSIONS && store.ascensionCounts.length)
     bits.push(`Showing ${countsText.value} ascensions`);
   const key = props.answer.blocks.availability;
-  if (key) bits.push(`no build runs into your dates (${describeSchedule(JSON.parse(key) as AvailabilitySchedule)})`);
-  if (props.answer.tableWeek) bits.push("builds, shifts and prestiges keep to this table's week");
+  if (key) bits.push('avoids your dates');
+  if (props.answer.tableWeek) bits.push("follows the table's week");
   const text = bits.join('; ');
   return text ? `${text[0].toUpperCase()}${text.slice(1)}.` : '';
 });
@@ -307,9 +301,9 @@ function firstStepText(r: Route): string {
   const l = r.legs[0];
   if (l.waited)
     return `keep your current farm laying until ${wait(l)} after reaching ${l.from} TE, then prestige (the build starts ${show(l.start)}).`;
-  if (l.held) return `prestige once a build fits your week and dates (the build starts ${show(l.start)}).`;
+  if (l.held) return `prestige at ${show(l.start)}, when you're available.`;
   if (l.continued && l.until !== undefined)
-    return `continue your current ascension${continuedBuild(l)} until ${show(l.until)} (${l.to} TE by then), then prestige.`;
+    return `continue until ${show(l.until)}, then prestige at ${l.to} TE.`;
   return l.continued
     ? `continue your current ascension${continuedBuild(l)} to ${l.to} TE (${show(l.end)})${r.legs.length > 1 ? ', then prestige' : ''}.`
     : `${prestigeWord.value} (the build starts ${show(l.start)}).`;

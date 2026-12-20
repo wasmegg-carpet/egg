@@ -102,10 +102,7 @@
             />
           </svg>
           <p class="leading-relaxed">
-            Auto-AP is really built for players farther along — below 200 Clothed TE, its assumptions (like habs staying
-            full throughout) don't hold up well, so the plan it generates may be pretty suboptimal for you right now.
-            You're welcome to generate one anyway just to see what it does, but for a plan you can actually rely on,
-            raise your Clothed TE in the Virtue Progress section above first.
+            Auto-AP works best above 200 Clothed TE. Below that, plans may be off.
           </p>
         </div>
 
@@ -129,8 +126,7 @@
           </p>
           <ul class="space-y-1.5 list-disc list-inside leading-relaxed">
             <li>
-              <span class="font-semibold">Habs are always full.</span> Most reliable from around 100 TE, once filling
-              habs takes no real time.
+              <span class="font-semibold">Habs are always full.</span> Best above 100 TE.
             </li>
             <li>
               <span class="font-semibold">Artifacts and stones come from Artifacts &amp; Stones.</span> It starts from
@@ -141,9 +137,6 @@
               <span class="font-semibold">you never sleep</span>.
             </li>
           </ul>
-          <p class="text-amber-600 leading-relaxed">
-            Use this as a starting point, not a final word. Your actual results may vary.
-          </p>
 
           <div class="border-t border-amber-200 pt-3 mt-1">
             <p class="font-bold uppercase tracking-wide text-amber-700 mb-2">How each ascension runs</p>
@@ -168,10 +161,6 @@
                 is reached.
               </li>
             </ul>
-            <p class="mt-2 text-amber-600 leading-relaxed">
-              Auto-AP tries several build lengths and keeps the fastest; you can switch to another on each ascension's
-              card.
-            </p>
           </div>
         </div>
       </div>

@@ -6,7 +6,7 @@
       ><span
         v-if="route.legs[i]?.oneDay"
         class="font-black text-violet-600"
-        :title="`${legFrom(i)} → ${te} is a one-day build: the whole build is bought inside one Research Sale, at full delivery rate from the next day`"
+        title="One-day build"
         > ⚡→ </span
       ><template v-else> → </template>{{ te }}</template
     ></span
@@ -20,8 +20,6 @@
  */
 import type { Route } from '@/lib/chainFinder/routeFinder';
 
-const props = defineProps<{ head: number[]; route: Route }>();
+defineProps<{ head: number[]; route: Route }>();
 
-/** The TE the ascension to stop `i` starts from, as written: the stop before, or the head's end. */
-const legFrom = (i: number) => (i ? props.route.chain[i - 1] : props.head[props.head.length - 1]);
 </script>

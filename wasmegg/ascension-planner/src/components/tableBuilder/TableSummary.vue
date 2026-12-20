@@ -38,13 +38,10 @@
       role="alert"
     >
       <p class="font-black uppercase tracking-wider text-[11px]">
-        ⚠ {{ imperfect.length }} store table{{ imperfect.length === 1 ? " wasn't" : "s weren't" }} built on perfect
-        stones
+        ⚠ {{ imperfect.length }} store table{{ imperfect.length === 1 ? " isn't" : "s aren't" }} on perfect stones
       </p>
       <p class="mt-1">
-        Store tables should have 12 T4 tachyon and 12 T4 quantum stones. Chain Finder warns anyone who uses
-        {{ imperfect.length === 1 ? 'it' : 'them' }} that the routes are off. Rebuild on perfect stones and upload
-        again:
+        Rebuild and re-upload:
       </p>
       <ul class="mt-1 list-disc pl-5">
         <li v-for="row in imperfect" :key="row.key">

@@ -142,7 +142,7 @@
       </ul>
       <p class="text-[11px] text-slate-500">
         <slot name="dates-help">
-          Pick one date, or a from and to date for a vacation. A date's level applies to the whole day, on top of its weekly hours (the stricter wins).
+          Pick a date or a range.
         </slot>
       </p>
     </div>
