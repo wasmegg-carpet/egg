@@ -4,6 +4,7 @@ import type { EngineState, SimulationContext, ShiftResult } from '../../types';
 import { computeSnapshot } from 'lib/planners/engine/compute';
 import { applyAction } from '../../../engine/apply';
 import { advanceTimeFlat } from './advanceTime';
+import { absTimeOf, holdBuildPhase, landingDelay, plannedWait } from './availability';
 import { simulateHabPurchases, type HabMultipliers } from 'lib/planners/calculations/plannerHabPurchasePlan';
 import { calculateTotalResearchMultipliers } from 'lib/planners/calculations/habCapacity';
 import { calculateArtifactModifiers } from '../../../lib/artifacts';
@@ -51,12 +52,24 @@ export function runHabPurchasePlan(
     elapsed => elapsed > timeLimit
   );
 
+  // Availability (see ./availability.ts): a step that would land in blocked time is held to the next
+  // available moment, and once anything is held, waits are worked out from the real bank. All no-ops
+  // without a schedule.
+  let anyHeld = false;
   for (const step of plan.steps) {
-    if (elapsedSeconds + step.waitSeconds > timeLimit) break;
+    const wait = plannedWait(currentState, context, step.cost, step.waitSeconds, anyHeld);
+    const landing = landingDelay(context, absTimeOf(currentState, context), wait);
+    if (elapsedSeconds + landing > timeLimit) break;
 
-    const advanced = advanceTimeFlat(currentState, actions, elapsedSeconds, context, step.waitSeconds);
+    const advanced = advanceTimeFlat(currentState, actions, elapsedSeconds, context, wait);
     currentState = advanced.currentState;
     elapsedSeconds = advanced.elapsedSeconds;
+    if (landing > wait) {
+      const held = holdBuildPhase(currentState, actions, elapsedSeconds, context, 'build');
+      currentState = held.currentState;
+      elapsedSeconds = held.elapsedSeconds;
+      anyHeld = true;
+    }
 
     const action = createSimAction('buy_hab', { slotIndex: step.slotIndex, habId: step.habId }, step.cost);
     currentState = applyAction(currentState, action);

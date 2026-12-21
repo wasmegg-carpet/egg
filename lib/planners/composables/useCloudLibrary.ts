@@ -12,7 +12,7 @@ import { useActionsStore } from '@planner/stores/actions';
 import * as plannerDb from '@planner/lib/storage/db';
 import { CloudApi, CloudError } from '../../cloud/api';
 import type { PinType } from '../../cloud/crypto';
-import { cachedTable, cacheTable, forgetCachedTable, forgetDevice, rememberDevice, rememberedLibrary } from '../../cloud/device';
+import { cachedTable, cacheTable, forgetCachedTable, forgetCachedTables, forgetDevice, rememberDevice, rememberedLibrary } from '../../cloud/device';
 import { CloudLibrary, type CustomTableEntry, type ShareRecord } from '../../cloud/library';
 import { LINKS_KEY, plannerStores } from '../../cloud/plannerStores';
 import { createShare, createTableShare, forgetUsedShares, listShares, revokeShare, type SharedTableMeta } from '../../cloud/share';
@@ -44,8 +44,8 @@ const state = reactive({
   lastSync: null as SyncResult | null,
   links: {} as Links,
   error: '' as string,
-  /** The open library's custom Chain Finder table (a reactive copy of its index entry). */
-  customTable: null as CustomTableEntry | null,
+  /** The open library's custom Chain Finder tables (reactive copies of their index entries). */
+  customTables: [] as CustomTableEntry[],
 });
 
 let syncTimer: ReturnType<typeof setTimeout> | undefined;
@@ -109,7 +109,7 @@ async function loadLinks(): Promise<void> {
 
 async function opened(lib: CloudLibrary, remember: boolean): Promise<void> {
   library.value = lib;
-  state.customTable = lib.customTable;
+  state.customTables = lib.customTables;
   state.pinType = lib.settings.pinType;
   state.status = 'ready';
   state.error = '';
@@ -127,7 +127,7 @@ async function connect(playerId: string, partitionHash: string): Promise<void> {
   const eid = eidOf(playerId);
   if (eid === state.eid && partitionHash === state.partitionHash && state.status !== 'unavailable') return;
   library.value = null;
-  state.customTable = null;
+  state.customTables = [];
   state.eid = eid;
   state.partitionHash = partitionHash;
   state.lastSync = null;
@@ -207,7 +207,7 @@ async function forget(): Promise<void> {
   await forgetDevice(state.eid);
   state.remembered = false;
   library.value = null;
-  state.customTable = null;
+  state.customTables = [];
   state.status = 'locked';
 }
 
@@ -222,9 +222,9 @@ async function deleteLibrary(): Promise<void> {
   }
   await forgetDevice(state.eid);
   await resetLinks();
-  await forgetCachedTable(lib.marker);
+  await forgetCachedTables(lib.marker);
   library.value = null;
-  state.customTable = null;
+  state.customTables = [];
   state.links = {};
   state.remembered = false;
   state.lastSync = null;
@@ -239,7 +239,7 @@ async function runSync(): Promise<SyncResult | null> {
     const { local, links } = stores();
     const result = await syncPlanner({ library: lib, planner: PROFILE.storagePrefix, local, links });
     state.lastSync = result;
-    state.customTable = lib.customTable;
+    state.customTables = lib.customTables;
     state.error = result.error ? cloudMessage(result.error) : '';
     await loadLinks();
     if (result.downloaded || result.deletedHere) {
@@ -288,12 +288,17 @@ function openLibrary(): CloudLibrary {
   return lib;
 }
 
-/** Store `bytes` (a gzipped table file) as the custom table, replacing any. */
-async function saveTable(bytes: Uint8Array<ArrayBuffer>, meta: Omit<CustomTableEntry, 'id' | 'size' | 'savedAt'>): Promise<CustomTableEntry> {
+/** Store `bytes` (a gzipped table file) as a custom table: a new one, or in place of `replaceId`. */
+async function saveTable(
+  bytes: Uint8Array<ArrayBuffer>,
+  meta: Omit<CustomTableEntry, 'id' | 'size' | 'savedAt'>,
+  replaceId?: string
+): Promise<CustomTableEntry> {
   const lib = openLibrary();
   try {
-    const entry = await lib.saveTable(bytes, meta);
-    state.customTable = entry;
+    const entry = await lib.saveTable(bytes, meta, replaceId);
+    state.customTables = lib.customTables;
+    if (replaceId && replaceId !== entry.id) await forgetCachedTable(lib.marker, replaceId);
     await cacheTable(lib.marker, entry, bytes);
     return entry;
   } catch (err) {
@@ -301,15 +306,15 @@ async function saveTable(bytes: Uint8Array<ArrayBuffer>, meta: Omit<CustomTableE
   }
 }
 
-/** The custom table's file: this browser's copy when it's current, else downloaded (and kept). */
-async function loadCustomTable(): Promise<Uint8Array<ArrayBuffer> | null> {
+/** A custom table's file: this browser's copy when it's current, else downloaded (and kept). */
+async function loadCustomTable(id: string): Promise<Uint8Array<ArrayBuffer> | null> {
   const lib = openLibrary();
-  const entry = lib.customTable;
+  const entry = lib.customTable(id);
   if (!entry) return null;
   const cached = await cachedTable(lib.marker, entry);
   if (cached) return cached;
   try {
-    const bytes = await lib.loadTable();
+    const bytes = await lib.loadTable(id);
     if (bytes) await cacheTable(lib.marker, entry, bytes);
     return bytes;
   } catch (err) {
@@ -317,15 +322,15 @@ async function loadCustomTable(): Promise<Uint8Array<ArrayBuffer> | null> {
   }
 }
 
-async function deleteTable(): Promise<void> {
+async function deleteTable(id: string): Promise<void> {
   const lib = openLibrary();
   try {
-    await lib.deleteTable();
+    await lib.deleteTable(id);
   } catch (err) {
     throw new Error(cloudMessage(err));
   }
-  await forgetCachedTable(lib.marker);
-  state.customTable = null;
+  await forgetCachedTable(lib.marker, id);
+  state.customTables = lib.customTables;
 }
 
 async function shareTable(table: { name: string; bytes: Uint8Array } & SharedTableMeta, kind: ShareKind): Promise<ShareRecord> {
