@@ -141,6 +141,8 @@ export interface InstantAnswer {
   /** Clothed TE the save's earnings artifacts are below the table's: the table was read that much lower,
    *  rounded down (lib/chainFinder/earningsShift.ts). Every TE in the routes is the real one. */
   earningsShift: number;
+  /** The artifacts and stones searched with (`loadout` when asked): Open in AAP plans with them. */
+  loadout?: AutoLoadoutInputs;
   /** What the worker was asked, for Chain comparison to price other plans the same way. */
   options: Omit<FindOptions, 'onProgress'>;
 }
@@ -909,6 +911,7 @@ export const useChainFinderStore = defineStore('chainFinder', () => {
       startDelivered: [...(delivered ?? canonicalDelivered(te))],
       siloMode: !!header.value?.deferForEarnings,
       earningsShift: earningsShift.value,
+      loadout: cloneLoadoutInputs(loadout.value),
     };
     const dates = anyBlocks(asked.blocks) ? activeDates.value : null;
     const avoid = blockedSpans(header.value?.availability, dates, asked.start);

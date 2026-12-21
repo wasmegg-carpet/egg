@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { handoffSchedule, readHandoff, routeToHandoff, searchWithoutHandoff } from './autoPlannerHandoff';
+import { chainLoadoutForPlanner, handoffSchedule, readHandoff, routeToHandoff, searchWithoutHandoff } from './autoPlannerHandoff';
+import { createEmptyStonePool, type AutoLoadoutInputs } from '@/auto/loadout';
 import { openSchedule } from '@/lib/availability/schedule';
 import { tableAvailabilityOf } from '@/buildTable/availability';
 import type { Route, RouteLeg } from './routeFinder';
@@ -68,6 +69,52 @@ describe('routeToHandoff', () => {
   });
 });
 
+const chainLoadout = (): AutoLoadoutInputs => {
+  const stones = createEmptyStonePool();
+  stones.lunar = { 2: 0, 3: 7, 4: 6 };
+  stones.quantum = { 2: 14, 3: 20, 4: 5 };
+  return {
+    earnings: [{ artifactId: 'tungsten-ankh-3-3', stones: [] }] as AutoLoadoutInputs['earnings'],
+    delivery: {
+      mode: 'fixed',
+      artifactIds: ['quantum-metronome-4-2', 'interstellar-compass-4-2', 'gusset-4-3', 'lunar-totem-4-3'],
+    },
+    stones,
+  };
+};
+
+describe('loadout', () => {
+  it('carries the artifacts and stones the answer was searched with', () => {
+    const r = route([leg(200, 250, 1000 * H, 1100 * H)]);
+    expect(routeToHandoff(answer({ loadout: chainLoadout() }), r).loadout).toEqual(chainLoadout());
+    expect(routeToHandoff(answer(), r).loadout).toBeUndefined();
+  });
+
+  it('swaps the stand-in stone holder for an owned one with as many slots', () => {
+    const inventory: AutoLoadoutInputs = {
+      ...chainLoadout(),
+      delivery: {
+        mode: 'auto',
+        candidates: [
+          { artifactId: 'quantum-metronome-4-2', slots: 3, isTarget: true },
+          { artifactId: 'demeters-necklace-3-2', slots: 2, isTarget: false },
+          { artifactId: 'demeters-necklace-4-3', slots: 3, isTarget: false },
+        ],
+      },
+    };
+    const out = chainLoadoutForPlanner(chainLoadout(), inventory);
+    expect(out.delivery).toEqual({
+      mode: 'fixed',
+      artifactIds: ['quantum-metronome-4-2', 'interstellar-compass-4-2', 'gusset-4-3', 'demeters-necklace-4-3'],
+    });
+    expect(out.stones).toEqual(chainLoadout().stones);
+    // Nothing owned with three slots: the stand-in stays, as the search assumed it.
+    const none = { ...inventory, delivery: { mode: 'auto' as const, candidates: [] } };
+    expect(chainLoadoutForPlanner(chainLoadout(), none)).toEqual(chainLoadout());
+    expect(chainLoadoutForPlanner(chainLoadout(), null)).toEqual(chainLoadout());
+  });
+});
+
 describe('URL', () => {
   it('reads a handoff back and strips it', () => {
     const h = routeToHandoff(answer(), route([leg(200, 300, 1000 * H, 1100 * H)]));
@@ -75,6 +122,13 @@ describe('URL', () => {
     expect(readHandoff(search)).toEqual(h);
     expect(searchWithoutHandoff(search)).toBe('?playerId=EI1&tab=auto-planner');
     expect(readHandoff('?chain=nope')).toBeNull();
+  });
+
+  it('reads a loadout back, and drops one that is not readable', () => {
+    const h = routeToHandoff(answer({ loadout: chainLoadout() }), route([leg(200, 300, 1000 * H, 1100 * H)]));
+    expect(readHandoff(`?chain=${encodeURIComponent(JSON.stringify(h))}`)?.loadout).toEqual(chainLoadout());
+    const bad = { ...h, loadout: { earnings: 'x' } };
+    expect(readHandoff(`?chain=${encodeURIComponent(JSON.stringify(bad))}`)?.loadout).toBeUndefined();
   });
 });
 

@@ -349,6 +349,7 @@ import type { AutoLoadoutInputs } from '@/auto/loadout';
 import { applyAutoStartingTE } from '@/auto/startingTE';
 import { formatUnixToDateInput, formatUnixToTimeInput } from '@/lib/format';
 import type { VirtueEgg } from '@/types';
+import { chainLoadoutForPlanner } from '@/lib/chainFinder/autoPlannerHandoff';
 
 const autoPlannerStore = useAutoPlannerStore();
 const planStore = usePlanStore();
@@ -553,6 +554,11 @@ onMounted(async () => {
   autoPlannerStore.replacedVariants = {};
   autoPlannerStore.endTimeOverrides = { ...chain.endTimeOverrides };
   autoPlannerStore.loadoutOverrides = {};
+  // The route's artifacts and stones, for this plan only: the player's own saved edits stay saved.
+  if (chain.loadout) {
+    autoPlannerStore.loadoutInputs = chainLoadoutForPlanner(chain.loadout, autoPlannerStore.defaultLoadoutInputs);
+    autoPlannerStore.loadoutFromChain = true;
+  }
   console.clear();
   generate(() => nextTick(() => targetInput.value?.focus()));
 });

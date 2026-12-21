@@ -9,6 +9,9 @@
  * the ascension in progress later than now (a first prestige that waits) is an extra first ascension,
  * the farm in progress continued to that moment. So is a continued first ascension the player ends at a
  * moment of their own (`RouteLeg.until`, Hypothetical with only a date).
+ *
+ * LOADOUT. The artifacts and stones the route was searched with go too, and become the planner's
+ * Artifacts & Stones for this plan, so its rates are the route's (`chainLoadoutForPlanner`).
  */
 import { countTEThresholdsPassed } from '@/lib/truthEggs';
 import { searchWithTab } from '@/stores/ui';
@@ -20,6 +23,9 @@ import type { VirtueEgg } from '@/types';
 import { scheduleOfTableIn } from '@/buildTable/availability';
 import type { AvailabilitySchedule } from '@/lib/availability/schedule';
 import { WEEK_HOURS } from '@/lib/availability/localTime';
+import { getArtifact } from '@/lib/artifacts/data';
+import { cloneLoadoutInputs, type AutoLoadoutInputs } from '@/auto/loadout';
+import { STONE_HOLDERS } from './earningsShift';
 
 export interface ChainHandoff {
   /** Target TE of each ascension. */
@@ -39,6 +45,9 @@ export interface ChainHandoff {
   variantOverrides: Record<number, VariantKey>;
   /** The table was built in silo mode (defer for earnings). */
   siloMode: boolean;
+  /** The artifacts and stones the route was searched with (Chain Finder's Artifacts & stones), or
+   *  absent from an answer that didn't record them. */
+  loadout?: AutoLoadoutInputs;
 }
 
 const PARAM = 'chain';
@@ -93,7 +102,42 @@ export function routeToHandoff(answer: InstantAnswer, route: Route, now = Date.n
     endTimeOverrides,
     variantOverrides,
     siloMode: answer.siloMode,
+    ...(answer.loadout ? { loadout: cloneLoadoutInputs(answer.loadout) } : {}),
   };
+}
+
+function isLoadout(x: unknown): x is AutoLoadoutInputs {
+  const l = x as AutoLoadoutInputs | null;
+  return (
+    !!l &&
+    Array.isArray(l.earnings) &&
+    !!l.stones &&
+    typeof l.stones === 'object' &&
+    !!l.delivery &&
+    (l.delivery.mode === 'fixed' ? Array.isArray(l.delivery.artifactIds) : Array.isArray(l.delivery.candidates))
+  );
+}
+
+/**
+ * The planner's Artifacts & Stones for a route's `loadout`. Chain Finder's fourth delivery slot is a stand-in
+ * (`STONE_HOLDERS`: only its stone slots count), so it becomes a holder the player owns with as many slots,
+ * from the inventory's delivery candidates, when there is one; the stand-in stays otherwise, as the
+ * search assumed it.
+ */
+export function chainLoadoutForPlanner(
+  loadout: AutoLoadoutInputs,
+  inventory: AutoLoadoutInputs | null
+): AutoLoadoutInputs {
+  const out = cloneLoadoutInputs(loadout);
+  if (out.delivery.mode !== 'fixed' || inventory?.delivery.mode !== 'auto') return out;
+  const owned = inventory.delivery.candidates.filter(c => !c.isTarget);
+  out.delivery.artifactIds = out.delivery.artifactIds.map(id => {
+    if (!id || !STONE_HOLDERS.some(h => h.id === id)) return id;
+    const slots = getArtifact(id)?.slots;
+    const used = new Set(out.delivery.mode === 'fixed' ? out.delivery.artifactIds : []);
+    return owned.find(c => c.slots === slots && !used.has(c.artifactId))?.artifactId ?? id;
+  });
+  return out;
 }
 
 /** The page URL that opens the Auto Planner with `handoff`, other parameters (playerId) kept. */
@@ -119,6 +163,7 @@ export function readHandoff(search: string): ChainHandoff | null {
       endTimeOverrides: h.endTimeOverrides ?? {},
       variantOverrides: h.variantOverrides ?? {},
       siloMode: !!h.siloMode,
+      ...(isLoadout(h.loadout) ? { loadout: h.loadout } : {}),
     };
   } catch {
     return null;

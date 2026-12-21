@@ -123,6 +123,9 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
   /** Per-ascension artifact/stone overrides from Show Details: index -> inputs. Setting or removing
    * one forces that ascension and every one after it to be recomputed, like `endTimeOverrides`. */
   const loadoutOverrides = ref<Record<number, AutoLoadoutInputs>>({});
+  /** `loadoutInputs` are the ones a Chain Finder route was searched with (Open in AAP), until the player
+   *  edits them or the save replaces them. */
+  const loadoutFromChain = ref(false);
   /** A Chain Finder route this tab was opened with (`?chain=`), waiting for AutomaticPlanner.vue to
    *  apply it and generate. */
   const pendingChain = ref<ChainHandoff | null>(null);
@@ -198,6 +201,7 @@ export const useAutoPlannerStore = defineStore('autoPlanner', () => {
     deferForEarningsMode,
     researchInstructions,
     loadoutInputs,
+    loadoutFromChain,
     defaultLoadoutInputs,
     loadoutOverrides,
     pendingChain,

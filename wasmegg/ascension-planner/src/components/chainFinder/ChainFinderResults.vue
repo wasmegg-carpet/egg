@@ -180,7 +180,7 @@
                   Open in AAP ↗
                 </button>
                 <span class="text-[10px] text-slate-400">
-                  Opens this route in a new tab.
+                  Opens this route in a new tab, with these artifacts and stones.
                 </span>
               </div>
               <div class="ml-5 mt-2 flex flex-wrap items-center gap-2">
