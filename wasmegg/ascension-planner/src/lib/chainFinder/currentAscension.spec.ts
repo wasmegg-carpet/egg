@@ -11,6 +11,7 @@ import { TE_BREAKPOINTS } from '@/lib/truthEggs';
 import { readCurrentAscension } from './currentAscension';
 import { simulateContinueBuilds } from './continueBuilds';
 import { epicResearchDefs } from 'lib/planners/epicResearch';
+import { getCommonResearches } from 'lib/planners/calculations/commonResearch';
 
 const BACKUP_TIME = 1_792_470_300; // Mon 19 Oct 2026, 11:25 PM Central
 const FARM_STEP = BACKUP_TIME - 36 * 3600; // the farm's own last step, older than the backup
@@ -97,11 +98,19 @@ describe('readCurrentAscension', () => {
     const now = BACKUP_TIME + 3600;
     const b0 = backup();
     b0.game!.epicResearch = epicResearchDefs.map(r => ({ id: r.id, level: r.maxLevel }));
+    // Tiers 1-4 done, as a farm this far along often has: each C3 build then has far less research left
+    // to buy towards Tier 12, which is most of what this test spends its time on (7 s instead of 29).
+    // Past tier 6 or so the builds can't beat the farm's own rate, and the test would no longer hold.
+    const levels = new Map(b0.farms![0].commonResearch!.map(r => [r.id!, r.level!]));
+    for (const r of getCommonResearches()) if (r.tier <= 4) levels.set(r.id, r.levels);
+    b0.farms![0].commonResearch = [...levels].map(([id, level]) => ({ id, level }));
     const c = readCurrentAscension(b0, now)!;
     // On integrity, no delivery gear: I1.
     expect(c.buildStep).toBe('I1');
     expect(c.continueBuild?.step).toBe('I1');
-    const builds = simulateContinueBuilds(JSON.parse(JSON.stringify(c.continueBuild)));
+    // Tier 13 is out of reach for this farm, so its attempts come out impossible and are dropped: skip
+    // simulating them (most of the time otherwise) and the same builds are left.
+    const builds = simulateContinueBuilds({ ...JSON.parse(JSON.stringify(c.continueBuild)), skipTier13Attempts: true });
     expect(builds.length).toBeGreaterThan(0);
     for (const b of builds) {
       expect(b.sales).toBeGreaterThanOrEqual(1);
@@ -113,7 +122,7 @@ describe('readCurrentAscension', () => {
     }
     // Laying on until a later prestige is still at the farm's own rate.
     expect(c.build.peakELR).toBe(c.elr);
-  }, 120000);
+  }, 60_000);
 
   it('continues a finished build at the farm rate', () => {
     const b = backup();
