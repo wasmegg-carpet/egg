@@ -30373,5 +30373,14 @@
     "startTimestamp": 1797872400,
     "type": "vehicle-sale",
     "ultra": true
+  },
+  {
+    "endTimestamp": 1798045200,
+    "id": "event-12-22",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1797958800,
+    "type": "vehicle-sale",
+    "ultra": false
   }
 ]
