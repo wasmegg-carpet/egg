@@ -30382,5 +30382,32 @@
     "startTimestamp": 1797958800,
     "type": "vehicle-sale",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1798131600,
+    "id": "event-12-23",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1798045200,
+    "type": "hab-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798131600,
+    "id": "event-12-23-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1798045200,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798131600,
+    "id": "ultra-12-23",
+    "message": "2x BOOST DURATION!",
+    "multiplier": 2,
+    "startTimestamp": 1798045200,
+    "type": "boost-duration",
+    "ultra": true
   }
 ]
