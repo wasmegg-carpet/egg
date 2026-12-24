@@ -30409,5 +30409,14 @@
     "startTimestamp": 1798045200,
     "type": "boost-duration",
     "ultra": true
+  },
+  {
+    "endTimestamp": 1798218000,
+    "id": "event-12-24",
+    "message": "15% OFF SHELLS!",
+    "multiplier": 0.85,
+    "startTimestamp": 1798131600,
+    "type": "shell-sale",
+    "ultra": false
   }
 ]
