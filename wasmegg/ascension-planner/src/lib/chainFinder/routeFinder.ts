@@ -20,6 +20,7 @@ import { getNextSaleEnd, isResearchSaleActive } from 'lib/planners/events';
 import { countTEThresholdsPassed, TE_BREAKPOINTS } from '@/lib/truthEggs';
 import { freeSecondsBetween, nextAllowed, type Blocked } from '@/lib/availability/spans';
 import type { CompiledAvailability } from '@/lib/availability/schedule';
+import { rampEggs, rampSeconds, type FarmRamp } from '@/lib/habRamp';
 import {
   bestTailTo,
   canonicalDelivered,
@@ -28,6 +29,8 @@ import {
   pacificHourOfWeek,
   rebase,
   spreadLaying,
+  firstWaitEgg,
+  rampAfter,
   sweepTails,
   type BuildParams,
   type TailSweep,
@@ -176,11 +179,36 @@ export { mergeBlocked, nextAllowed, type Blocked } from '@/lib/availability/span
 export interface Farm {
   egg: number;
   rate: number;
+  /** Habs still filling after each shift (start TEs below 100): where each egg is on its way up. */
+  ramp?: FarmRamp;
 }
 
 /** The farm a tail leaves laying: the last egg its waits raised (`lastWaitEgg`), at the build's rate. */
 function farmAfter(b: BuildParams, end: ArrayLike<number>): Farm {
-  return { egg: lastWaitEgg(b.delivered, Array.from(end)), rate: b.peakELR };
+  return withRamp({ egg: lastWaitEgg(b.delivered, Array.from(end)), rate: b.peakELR }, rampAfter(b, end));
+}
+
+function withRamp(farm: Farm, ramp: FarmRamp | undefined): Farm {
+  return ramp ? { ...farm, ramp } : farm;
+}
+
+/** The farm a build leaves as its waits begin, not yet shifted: K3's kindness, unless its ramp says. */
+function farmAtWaits(b: BuildParams): Farm {
+  return b.fillSeconds ? { egg: firstWaitEgg(b), rate: b.peakELR, ramp: rampAfter(b) } : { egg: KIND_IDX, rate: b.peakELR };
+}
+
+/** Eggs `farm` lays in `seconds` on the egg it is on. */
+function laidIn(farm: Farm, seconds: number): number {
+  if (!farm.ramp) return farm.rate * seconds;
+  const { fill, spent } = farm.ramp;
+  return rampEggs(spent[farm.egg] + seconds, farm.rate, fill) - rampEggs(spent[farm.egg], farm.rate, fill);
+}
+
+/** Seconds `farm` takes to lay `eggs` more on the egg it is on. */
+function secondsToLay(farm: Farm, eggs: number): number {
+  if (!farm.ramp) return eggs / farm.rate;
+  const { fill, spent } = farm.ramp;
+  return rampSeconds(rampEggs(spent[farm.egg], farm.rate, fill) + eggs, farm.rate, fill) - spent[farm.egg];
 }
 
 const teOf = (delivered: number[]) => delivered.reduce((n, d) => n + countTEThresholdsPassed(d), 0);
@@ -225,9 +253,9 @@ export function waitLaying(
     const e0 = delivered[farm.egg];
     const n0 = countTEThresholdsPassed(e0);
     const n1 = countTEThresholdsPassed(eggs[farm.egg]);
-    return { delivered: eggs, lastTE: n1 > n0 ? t + (TE_BREAKPOINTS[n1 - 1] - e0) / farm.rate : null };
+    return { delivered: eggs, lastTE: n1 > n0 ? t + secondsToLay(farm, TE_BREAKPOINTS[n1 - 1] - e0) : null };
   }
-  const s = spreadLaying(delivered, farm.rate, at - t, farm.egg);
+  const s = spreadLaying(delivered, farm.rate, at - t, farm.egg, farm.ramp);
   return { delivered: s.delivered, lastTE: s.lastTE === null ? null : t + s.lastTE };
 }
 
@@ -235,7 +263,7 @@ export function waitLaying(
 function laidOn(delivered: number[], farm: Farm | null | undefined, seconds: number): number[] {
   if (!farm || !(farm.rate > 0) || !(seconds > 0)) return delivered;
   const eggs = [...delivered];
-  eggs[farm.egg] += farm.rate * seconds;
+  eggs[farm.egg] += laidIn(farm, seconds);
   return eggs;
 }
 
@@ -818,10 +846,10 @@ export function forcedFirstLeg(o: FindOptions & { cont: BuildParams; forced: For
       farm = farmAfter(b, reached);
       eggs = waitLaying(reached, farm, o.start + sw.seconds[i], at).delivered;
     } else if (dt >= b.waitStart) {
-      farm = { egg: KIND_IDX, rate: b.peakELR };
+      farm = farmAtWaits(b);
       eggs = laidOn(b.delivered, farm, dt - b.waitStart);
     } else {
-      farm = contFarm(o) ?? { egg: KIND_IDX, rate: o.cont.peakELR };
+      farm = contFarm(o) ?? farmAtWaits(o.cont);
       eggs = laidOn(delivered, farm, dt);
     }
     const exact = exactTE(eggs);
@@ -854,7 +882,7 @@ export function firstLegOptions(table: BuildLookup, o: FindOptions & { cont: Bui
   const delivered = o.startDelivered ?? canonicalDelivered(te);
   // A first prestige that waits: the farm in progress lays on meanwhile (`holdArrival`), so the fresh
   // build starts from those eggs, at the TE they make.
-  const farm = o.contEgg !== undefined ? { egg: o.contEgg, rate: o.cont.peakELR } : null;
+  const farm = contFarm(o);
   // The farm in progress lays on until the prestige, on the hour or after a blocked span (or until a build
   // fits before the player's dates).
   const p = prestigeWithBuilds(table, te, o.start, delivered, farm, o.avoid, o.dates);
@@ -1141,7 +1169,7 @@ function startState(o: FindOptions): ChainState {
 
 /** The farm the ascension in progress lays on, when its egg is known. */
 function contFarm(o: FindOptions): Farm | null {
-  return o.cont && o.contEgg !== undefined ? { egg: o.contEgg, rate: o.cont.peakELR } : null;
+  return o.cont && o.contEgg !== undefined ? withRamp({ egg: o.contEgg, rate: o.cont.peakELR }, rampAfter(o.cont)) : null;
 }
 
 /** Whether ascension `i` starts with a prestige that can wait for eggs: any after the first, and the
@@ -1218,7 +1246,7 @@ function priceStep(p: ChainPricing, s: ChainState, i: number, target: number, ho
 function stepChain(p: ChainPricing, s: ChainState, i: number, target: number, hours: number): ChainState | null {
   let step: Step | null | undefined;
   if (p.memo) {
-    const key = `${i === 0}|${p.firstContinued}|${target}|${hours}|${s.t}|${s.te}|${s.eggs.join(',')}|${s.farm?.egg}|${s.farm?.rate}|${s.exact ? 1 : 0}`;
+    const key = `${i === 0}|${p.firstContinued}|${target}|${hours}|${s.t}|${s.te}|${s.eggs.join(',')}|${s.farm?.egg}|${s.farm?.rate}|${s.farm?.ramp ? `${s.farm.ramp.fill},${s.farm.ramp.spent.join(',')}` : ''}|${s.exact ? 1 : 0}`;
     step = p.memo.get(key);
     if (step === undefined) {
       step = priceStep(p, s, i, target, hours);
@@ -1309,6 +1337,9 @@ function beats(a: ChainState, b: ChainState): boolean {
   if (a.t > b.t) return false;
   if (a.farm && b.farm && (a.farm.egg !== b.farm.egg || a.farm.rate < b.farm.rate)) return false;
   for (let e = 0; e < 5; e++) if (a.eggs[e] < b.eggs[e]) return false;
+  // Habs further along on every egg: an egg not visited yet still has to fill them.
+  const [ra, rb] = [a.farm?.ramp, b.farm?.ramp];
+  if (ra && rb && (ra.fill > rb.fill || ra.spent.some((s, e) => s < rb.spent[e]))) return false;
   return true;
 }
 

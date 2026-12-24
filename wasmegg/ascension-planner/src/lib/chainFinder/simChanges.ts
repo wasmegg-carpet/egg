@@ -12,6 +12,8 @@ export interface SimChange {
   date: string;
   /** What changed, for someone deciding whether to trust a table. */
   note: string;
+  /** Only changes cells with a start TE below this: a table with none of those isn't missing it. */
+  belowTE?: number;
 }
 
 /** Oldest first: add new changes at the bottom. */
@@ -56,6 +58,12 @@ export const SIM_CHANGES: SimChange[] = [
     date: '2026-12-06T20:39:25-06:00',
     note: 'Builds now end right after their last purchase.',
   },
+  {
+    commit: 'habgrow1',
+    date: '2026-12-24T09:35:15-06:00',
+    note: 'Start TEs below 100 now wait for habs to fill after each shift. About 2 days longer at 50 TE, 7 hours at 70, 1 hour at 90.',
+    belowTE: 100,
+  },
 ];
 
 /** The newest change in the code doing the building: what a new table's `simChange` stamp says. */
@@ -84,11 +92,20 @@ export function commonColleggtibles(
 /**
  * The changes a table doesn't have, oldest first: those after its `simChange` stamp, which says
  * exactly what its code had whatever the merge history. A table from before the stamp goes by its
- * own commit when that is listed, otherwise by those committed after it was built.
+ * own commit when that is listed, otherwise by those committed after it was built. Changes to low start
+ * TEs only (`belowTE`) count for a table whose rows (`from`) go that low; without `from`, they don't.
  */
 export function simChangesSince(
-  header: Pick<TableHeader, 'simChange' | 'simVersion' | 'builtAt'>,
+  header: Pick<TableHeader, 'simChange' | 'simVersion' | 'builtAt'> & { from?: number },
   changes: SimChange[] = SIM_CHANGES
+): SimChange[] {
+  const from = header.from ?? Infinity;
+  return changesAfter(header, changes).filter(c => c.belowTE === undefined || from < c.belowTE);
+}
+
+function changesAfter(
+  header: Pick<TableHeader, 'simChange' | 'simVersion' | 'builtAt'>,
+  changes: SimChange[]
 ): SimChange[] {
   const stamped = changes.findIndex(c => c.commit === header.simChange);
   if (stamped >= 0) return changes.slice(stamped + 1);

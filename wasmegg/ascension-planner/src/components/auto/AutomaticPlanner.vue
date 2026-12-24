@@ -126,7 +126,8 @@
           </p>
           <ul class="space-y-1.5 list-disc list-inside leading-relaxed">
             <li>
-              <span class="font-semibold">Habs are always full.</span> Best above 100 TE.
+              <span class="font-semibold">Habs count as always full from 100 TE.</span> Below that, plans wait for them
+              to fill after each shift.
             </li>
             <li>
               <span class="font-semibold">Artifacts and stones come from Artifacts &amp; Stones.</span> It starts from

@@ -35,6 +35,17 @@ describe('simChangesSince', () => {
   });
 });
 
+describe('changes to low start TEs only', () => {
+  const low: SimChange = { ...b, commit: 'cccccccc', belowTE: 100 };
+  const stamp = { simChange: 'bbbbbbbb', builtAt: '' };
+
+  it('count only for a table with rows that low', () => {
+    expect(simChangesSince({ ...stamp, from: 50 }, [a, b, low])).toEqual([low]);
+    expect(simChangesSince({ ...stamp, from: 100 }, [a, b, low])).toEqual([]);
+    expect(simChangesSince(stamp, [a, b, low])).toEqual([]);
+  });
+});
+
 describe('olderSimChange', () => {
   it('takes the older stamp, in either order', () => {
     expect(olderSimChange('aaaaaaaa', 'bbbbbbbb', changes)).toBe('aaaaaaaa');

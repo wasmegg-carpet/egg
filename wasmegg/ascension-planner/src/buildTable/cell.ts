@@ -21,6 +21,7 @@ import { runC3Variants, type C3Variant } from '@/auto/shifts/c3';
 import { runH1 } from '@/auto/shifts/h1';
 import { distributeTargetTE } from '@/auto/shifts/te-wait';
 import { computeTEEarned, timeToEarnTE } from '@/auto/te-thresholds';
+import { habGrowthFor, rampFor, type DeliveryRamp } from '@/auto/habGrowth';
 import { holdThenShiftIfNeeded } from '@/auto/shifts/helpers/availability';
 import { nextAllowedAt, type CompiledAvailability } from '@/lib/availability/schedule';
 import { runMaxVehiclesPlan } from '@/auto/shifts/helpers/vehicles';
@@ -72,9 +73,20 @@ export interface BuildParams {
   /**
    * H1 does the build wait on Humility (C3 left nothing for K3 to buy; see `runAscension`), so the
    * waits run Humility, Kindness, Curiosity, Integrity, Resilience. Only recorded on tables built for
-   * an availability schedule: without one the order doesn't change the tail (`tailTo`).
+   * an availability schedule, and on builds with `fillSeconds`: otherwise the order doesn't change
+   * the tail (`tailTo`).
    */
   humilityFirst?: boolean;
+  /**
+   * Start TEs below 100 only (auto/habGrowth.ts): seconds for empty habs to fill to `peakELR`. Every
+   * egg shifted to after the build starts from empty. Absent: habs count as always full.
+   */
+  fillSeconds?: number;
+  /** With `fillSeconds`: how many of them had passed when the build wait began. */
+  filledSeconds?: number;
+  /** The egg (`EGG_ORDER` index) the farm in progress is on, for Chain Finder's Continue with
+   *  `fillSeconds`: its habs are part-filled already. Never in a table. */
+  firstEgg?: number;
 }
 
 /** The C1..R1 run every C3 variant of a cell starts from. */
@@ -110,9 +122,11 @@ export function startStateAt(base: EngineState, te: number): EngineState {
   );
 }
 
-/** `context` with this cell's start time, the way useAscensionGenerator.ts sets it per ascension. */
-export function contextAt(context: SimulationContext, start: number): SimulationContext {
-  return { ...context, ascensionStartTime: start, planStartOffset: 0 };
+/** `context` with this cell's start time and, given its start TE, hab growth: the way
+ *  useAscensionGenerator.ts sets them per ascension. */
+export function contextAt(context: SimulationContext, start: number, te?: number): SimulationContext {
+  const at = { ...context, ascensionStartTime: start, planStartOffset: 0 };
+  return te === undefined ? at : { ...at, habGrowth: habGrowthFor(te) };
 }
 
 /** The C1..R1 run, exactly as useAscensionGenerator.ts precomputes it for every variant. */
@@ -163,6 +177,7 @@ export function paramsOf(prefix: Prefix, v: C3Variant, context: SimulationContex
     context.epicResearchLevels,
     context.colleggtibleModifiers
   ).effectiveRate;
+  const ramp = rampFor(k3, context);
   return {
     sales: v.saleCount,
     tier13: !!v.attemptTier13Unlock,
@@ -170,9 +185,19 @@ export function paramsOf(prefix: Prefix, v: C3Variant, context: SimulationContex
     saleEnd: v.buildPhaseEnd - context.ascensionStartTime,
     peakELR,
     delivered: EGG_ORDER.map(e => k3.eggsDelivered[e] || 0),
-    ...(context.availability && humilityFirst ? { humilityFirst: true } : {}),
+    ...((context.availability || ramp) && humilityFirst ? { humilityFirst: true } : {}),
     // Last, as unpackTable reads it back (checkPacked compares JSON).
     ...(v.saleCount === 0 ? { buyNow: true } : {}),
+    ...(ramp ? fillOf(ramp, peakELR) : {}),
+  };
+}
+
+/** A ramp as a build records it: in seconds of hatching from empty habs. */
+export function fillOf(ramp: DeliveryRamp, peakELR: number): { fillSeconds: number; filledSeconds: number } {
+  const full = Math.min(ramp.habCapacity, peakELR / ramp.eggsPerChickenPerSecond);
+  return {
+    fillSeconds: full / ramp.chickensPerSecond,
+    filledSeconds: Math.min(ramp.population, full) / ramp.chickensPerSecond,
   };
 }
 
@@ -209,6 +234,13 @@ export function tailTo(
   // The build wait's egg (K3's Kindness, or H1's Humility) is the one the farm is on.
   const first = order[0];
   let current: VirtueEgg = first;
+  // With `fillSeconds`, the farm's place on the ramp, its population counted in seconds of hatching.
+  const fill = p.fillSeconds;
+  let filled = p.filledSeconds ?? 0;
+  const ramp = (): DeliveryRamp | undefined =>
+    fill
+      ? { population: filled, chickensPerSecond: 1, eggsPerChickenPerSecond: p.peakELR / fill, habCapacity: fill }
+      : undefined;
   for (const egg of order) {
     let targets = distributeTargetTE(delivered, target, locked);
     let have = countTEThresholdsPassed(delivered[egg] || 0);
@@ -217,23 +249,27 @@ export function tailTo(
       const at = schedule.start + t;
       const held = nextAllowedAt(schedule.availability, at, 'shift') - at;
       if (held > 0) {
-        delivered[current] = computeTEEarned(delivered[current] || 0, p.peakELR, held).finalEggsDelivered;
+        delivered[current] = computeTEEarned(delivered[current] || 0, p.peakELR, held, ramp()).finalEggsDelivered;
         t += held;
+        filled += held;
         targets = distributeTargetTE(delivered, target, locked);
         have = countTEThresholdsPassed(delivered[egg] || 0);
         need = Math.max(0, targets[egg] - have);
       }
     }
+    // A shift empties the habs.
+    if (egg !== current && need > 0) filled = 0;
     // K3 waits for the sale to end whatever the goal; the others only for their share.
     let wait = egg === first ? Math.max(0, p.saleEnd - t) : 0;
     if (need > 0) {
-      const teWait = timeToEarnTE(delivered[egg] || 0, p.peakELR, need);
+      const teWait = timeToEarnTE(delivered[egg] || 0, p.peakELR, need, ramp());
       if (!Number.isFinite(teWait)) return null;
       wait = Math.max(wait, teWait);
     }
     if (wait > 0) {
-      delivered[egg] = computeTEEarned(delivered[egg] || 0, p.peakELR, wait).finalEggsDelivered;
+      delivered[egg] = computeTEEarned(delivered[egg] || 0, p.peakELR, wait, ramp()).finalEggsDelivered;
       t += wait;
+      filled += wait;
     }
     if (need > 0 || egg === first) current = egg;
     locked.push(egg);

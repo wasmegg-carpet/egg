@@ -12,6 +12,8 @@ import { getLocalTimestampInTimezone } from 'lib/planners/events';
 import { runUntilShift, deriveNextStartState, runContinueCurrent, runAscensionFromC3Variant } from '@/auto/ascension';
 import { c3VariantKey, runC3Variants } from '@/auto/shifts/c3';
 import { rollUpPendingTE } from '@/lib/modes';
+import { parseVirtueProgress } from '@/lib/backupVirtue';
+import { habGrowthFor } from './habGrowth';
 import { addEggsSinceLastSync, applyAutoStartingTE } from '@/auto/startingTE';
 import { getOptimalEarningsSet } from '@/lib/artifacts';
 import { makeContinueState, VIRTUE_EGGS_MAP } from '@/auto/continueState';
@@ -495,6 +497,8 @@ export function useAscensionGenerator() {
         currentContext.availability = availability;
         currentContext.ascensionStartTime = prestigeStart;
         currentContext.planStartOffset = 0;
+        const ascensionStartTE = currentSummary?.endTE ?? currentTE.value;
+        currentContext.habGrowth = habGrowthFor(ascensionStartTE);
         if (stepLoadoutInputs) currentContext.loadoutInputs = stepLoadoutInputs;
 
         generateProgress.value = `Simulating A${i + 1} of ${loops} (build phase precompute)...`;
@@ -516,7 +520,6 @@ export function useAscensionGenerator() {
         // reachable within one ascension's build phase, so every tier13 variant is skipped outright
         // for this ascension rather than paying to simulate combinations that would come back
         // impossible anyway.
-        const ascensionStartTE = currentSummary?.endTE ?? currentTE.value;
         const c3Variants = runC3Variants(
           precomputed.state, currentContext, 3, ascensionStartTE < TIER_13_MIN_STARTING_TE
         );
@@ -613,6 +616,12 @@ export function useAscensionGenerator() {
             continueContext.availability = availability;
             continueContext.ascensionStartTime = currentStartTime;
             continueContext.planStartOffset = 0;
+            // The farm's hatchery still runs at the TE claimed when it was started: what it has earned
+            // since only counts at the next prestige.
+            const claimedTE = initialStateStore.rawBackup && !autoPlannerStore.teOverride
+              ? Object.values(parseVirtueProgress(initialStateStore.rawBackup).teEarned).reduce((a, b) => a + b, 0)
+              : ascensionStartTE;
+            continueContext.habGrowth = habGrowthFor(claimedTE);
             if (stepLoadoutInputs) continueContext.loadoutInputs = stepLoadoutInputs;
             // Part-way through a build: plan the rest of it from the start of the step the farm is on.
             // A finished build, or one that can't finish before an end-time override (e.g. a Chain

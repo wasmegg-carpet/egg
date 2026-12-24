@@ -13,7 +13,7 @@ import { asResearchInstructions, type ResearchStart } from './helpers/researchIn
 import { holdBuildPhase } from './helpers/availability';
 import { advanceTimeWithBoundaries } from './helpers/advanceTime';
 import { runWithEarningsEventDeferral, MULTI_LAYERING_ID } from './helpers/earningsEventDeferral';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot } from '@/auto/habGrowth';
 import { calculateArtifactModifiers } from '../../lib/artifacts';
 import { contextDeliverySource } from '../loadout/resolve';
 import { simulateSaleAwareBuy, simulateSaleEndsBuy, simulateFinalSaleGapBuy } from 'lib/planners/calculations/smartBuyPreview';
@@ -51,7 +51,7 @@ export interface C3Params {
 export function deliveryResearchDone(state: EngineState, context: SimulationContext, mods: ResearchCostModifiers, absTime: number): boolean {
   const source = contextDeliverySource(context);
   if (!source) return false;
-  const snapshot = computeSnapshot(state, context, { skipGrowth: true });
+  const snapshot = autoSnapshot(state, context);
   const ranked = rankResearchByELRImpact(
     state.researchLevels, source, snapshot, context, mods, false, absTime, getNextSaleEnd(absTime), 'realistic', 'efficiency'
   );
@@ -295,7 +295,7 @@ export function runC3(
   // sale value derived from it. See this function's own top-level doc comment (step 3) for the full
   // reasoning.
   const buyUntilSaleWarning = (targetDeadline: number) => {
-    const snapshot = computeSnapshot(currentState, context, { skipGrowth: true });
+    const snapshot = autoSnapshot(currentState, context);
     const absTime = getAbsTime();
     const plan = simulateSaleAwareBuy(
       currentState.researchLevels,
@@ -327,7 +327,7 @@ export function runC3(
   // "Buy Until Sale Ends" (earnings prelude + delivery research through `deadline`) — same plan the
   // manual planner's button executes.
   const buyUntilSaleEnds = (deadline: number) => {
-    const snapshot = computeSnapshot(currentState, context, { skipGrowth: true });
+    const snapshot = autoSnapshot(currentState, context);
     const absTime = getAbsTime();
     const plan = simulateSaleEndsBuy(
       currentState.researchLevels,
@@ -357,7 +357,7 @@ export function runC3(
   // the full "why" and why this doesn't generalize to gaps before any of the ride's earlier sales
   // (only the final sale's own eventual `buyUntilSaleEnds` outcome is known this far ahead).
   const buyFinalSaleGap = (finalSaleStart: number) => {
-    const snapshot = computeSnapshot(currentState, context, { skipGrowth: true });
+    const snapshot = autoSnapshot(currentState, context);
     const absTime = getAbsTime();
     const plan = simulateFinalSaleGapBuy(
       currentState.researchLevels,

@@ -1,5 +1,5 @@
 import type { EngineState, SimulationContext, ShiftResult } from '../types';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot, earnedOver, populationAfter, rampFor } from '@/auto/habGrowth';
 import { applyAction } from '../../engine/apply';
 import { createSimAction } from '@/types/actions/meta';
 import { computeRealisticELR } from 'lib/planners/calculations/realisticELR';
@@ -69,6 +69,7 @@ export function runK3(
   }
 
   // 4. Wait
+  const ramp = rampFor(currentState, context);
   const absTimeAfterPurchases = getAbsTime();
   let waitDuration = Math.max(0, buildPhaseEnd - absTimeAfterPurchases);
 
@@ -78,7 +79,7 @@ export function runK3(
     const neededTE = Math.max(0, targetTEForEgg - currentTE);
 
     if (neededTE > 0) {
-      const teWaitTime = timeToEarnTE(currentEggsDelivered, peakELR, neededTE);
+      const teWaitTime = timeToEarnTE(currentEggsDelivered, peakELR, neededTE, ramp);
       // We wait until buildPhaseEnd (C3's last purchase, so usually already past) but extend it if
       // more TE is needed.
       waitDuration = Math.max(waitDuration, teWaitTime);
@@ -88,13 +89,14 @@ export function runK3(
   // See this function's doc comment: callers passing a finite `maxWaitSeconds` are expected to have
   // already guaranteed `buildPhaseEnd` fits inside it, so this clamp only ever trims the
   // TE-target-driven extension above, never the mandatory build-phase wait itself.
-  waitDuration = Math.min(waitDuration, maxWaitSeconds);
+  // With hab growth the purchases above can take a while, so their time comes off it too.
+  waitDuration = Math.min(waitDuration, context.habGrowth ? Math.max(0, maxWaitSeconds - elapsedSeconds) : maxWaitSeconds);
 
   if (waitDuration > 0) {
     const currentEggsDelivered = currentState.eggsDelivered[egg] || 0;
     const currentTE = countTEThresholdsPassed(currentEggsDelivered);
 
-    const teResult = computeTEEarned(currentEggsDelivered, peakELR, waitDuration);
+    const teResult = computeTEEarned(currentEggsDelivered, peakELR, waitDuration, ramp);
 
     const waitAction = createSimAction('wait_for_te', {
       egg,
@@ -108,8 +110,10 @@ export function runK3(
 
     currentState = applyAction(currentState, waitAction);
 
-    const snap = computeSnapshot(currentState, context, { skipGrowth: true });
-    currentState.bankValue += snap.offlineEarnings * waitDuration;
+    const snap = autoSnapshot(currentState, context);
+    const earned = earnedOver(snap, waitDuration, context);
+    currentState.bankValue += earned;
+    currentState.population = populationAfter(currentState, snap, waitDuration, context);
 
     currentState.eggsDelivered = { ...currentState.eggsDelivered, [egg]: teResult.finalEggsDelivered };
     currentState.teEarned = {
@@ -119,10 +123,10 @@ export function runK3(
     currentState.te = Object.values(currentState.teEarned).reduce((a, b) => (a as number) + (b as number), 0);
 
     // Decoration
-    const finalSnap = computeSnapshot(currentState, context, { skipGrowth: true });
+    const finalSnap = autoSnapshot(currentState, context);
     waitAction.endState = finalSnap;
     waitAction.totalTimeSeconds = waitDuration;
-    waitAction.bankDelta = snap.offlineEarnings * waitDuration;
+    waitAction.bankDelta = earned;
 
     actions.push(waitAction);
     elapsedSeconds += waitDuration;

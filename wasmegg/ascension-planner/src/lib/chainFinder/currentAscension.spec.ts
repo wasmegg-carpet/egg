@@ -132,6 +132,22 @@ describe('readCurrentAscension', () => {
     expect(c.continueBuild).toBeNull();
   });
 
+  it('below 100 claimed TE, its habs are still filling, at the claimed TE', () => {
+    const b = backup();
+    b.game!.epicResearch = epicResearchDefs.map(r => ({ id: r.id, level: r.maxLevel }));
+    b.virtue!.eovEarned = [10, 10, 10, 10, 10];
+    b.virtue!.eggsDelivered = [10, 16, 10, 10, 10].map(n => TE_BREAKPOINTS[n - 1] * 1.0001);
+    b.farms![0].eggType = 52; // humility
+    b.farms![0].habPopulation = [1e6, 0, 0, 0];
+    const c = readCurrentAscension(b, BACKUP_TIME + 3600)!;
+    expect(c.claimedTE).toBe(50);
+    expect(c.build.firstEgg).toBe(4);
+    expect(c.build.fillSeconds).toBeGreaterThan(3600);
+    expect(c.build.filledSeconds).toBeGreaterThan(3600);
+    expect(c.catchUpEggs).toBeGreaterThan(0);
+    expect(c.catchUpEggs).toBeLessThan(c.elr * 3600 * 0.9);
+  });
+
   it('is null without a virtue farm', () => {
     const b = { ...backup(), farms: [] } as ei.IBackup;
     expect(readCurrentAscension(b, BACKUP_TIME)).toBeNull();

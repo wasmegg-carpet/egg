@@ -1,7 +1,7 @@
 import type { Action } from '@/types/actions/meta';
 import { createSimAction } from '@/types/actions/meta';
 import type { EngineState, SimulationContext, ShiftResult } from '../../types';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot } from '@/auto/habGrowth';
 import { applyAction } from '../../../engine/apply';
 import { advanceTimeFlat } from './advanceTime';
 import { absTimeOf, holdBuildPhase, landingDelay, plannedWait } from './availability';
@@ -23,7 +23,7 @@ export function runSiloBudgetPlan(
   let elapsedSeconds = 0;
   const actions: Action[] = [];
 
-  const startSnapshot = computeSnapshot(currentState, context, { skipGrowth: true });
+  const startSnapshot = autoSnapshot(currentState, context);
   const plan = planSilosWithinBudget(startSnapshot, currentState.siloCount, budgetSeconds);
 
   // Availability (see ./availability.ts): a step that would land in blocked time is held to the next
@@ -48,7 +48,7 @@ export function runSiloBudgetPlan(
     const action = createSimAction('buy_silo', { fromCount: step.fromCount, toCount: step.toCount }, step.cost);
     currentState = applyAction(currentState, action);
 
-    const finalSnap = computeSnapshot(currentState, context, { skipGrowth: true });
+    const finalSnap = autoSnapshot(currentState, context);
     action.endState = finalSnap;
     action.totalTimeSeconds = 0;
     action.bankDelta = -step.cost;

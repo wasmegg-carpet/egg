@@ -47,7 +47,7 @@ import type { Action } from '@/types/actions/meta';
 import { createSimAction } from '@/types/actions/meta';
 import type { EngineState, SimulationContext, ShiftResult } from '../../types';
 import { getCommonResearches, getResearchById } from '../../../calculations/commonResearch';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot } from '@/auto/habGrowth';
 import { isResearchSaleActive, getNextSaleEnd } from 'lib/planners/events';
 import { buildMaxResearchNotePayload } from 'lib/planners/actions/notes';
 import { createMilestoneShiftHelpers } from './milestones';
@@ -178,7 +178,7 @@ export function replayAsInstructions(
     const payload = buildMaxResearchNotePayload(label, purchaseCount);
     if (!payload) return;
     const note = createSimAction('notification', payload, 0);
-    note.endState = computeSnapshot(helpers.getState(), context, { skipGrowth: true });
+    note.endState = autoSnapshot(helpers.getState(), context);
     note.totalTimeSeconds = 0;
     actions.push(note);
   };

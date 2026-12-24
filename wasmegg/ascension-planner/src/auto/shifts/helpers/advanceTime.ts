@@ -17,7 +17,7 @@
 import type { Action } from '@/types/actions/meta';
 import { createSimAction } from '@/types/actions/meta';
 import type { EngineState, SimulationContext } from '../../types';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot, earnedOver, populationAfter } from '@/auto/habGrowth';
 import { applyAction, calculateEggsDeliveredForTime } from '../../../engine/apply';
 import { totalAwayTime } from 'lib/planners/stores/silos';
 import {
@@ -61,8 +61,8 @@ export interface AdvanceTimeResult {
 }
 
 /**
- * Flat-rate time advancement — no boundary stepping, just jump the full requested duration
- * and credit `bankValue`/`eggsDelivered` at the current earnings rate for its length. Use
+ * Time advancement with no boundary stepping: just jump the full requested duration and credit
+ * `bankValue`/`eggsDelivered` for its length (at a flat rate unless `context.habGrowth` is set). Use
  * `advanceTimeWithBoundaries` instead for shifts whose waits could plausibly cross a weekly
  * sale/earnings-boost boundary (see that function's doc comment for why).
  *
@@ -82,25 +82,27 @@ export function advanceTimeFlat(
 ): AdvanceTimeResult {
   if (seconds <= 0) return { currentState, elapsedSeconds };
 
-  const snap = computeSnapshot(currentState, context, { skipGrowth: true });
+  const snap = autoSnapshot(currentState, context);
   const waitAction = createSimAction('wait_for_time', { totalTimeSeconds: seconds, ...metadata });
   const passiveEggs = calculateEggsDeliveredForTime(seconds, snap);
+  const earned = earnedOver(snap, seconds, context);
 
   let newState = applyAction(currentState, waitAction);
   newState = {
     ...newState,
     lastStepTime: (newState.lastStepTime || 0) + seconds,
-    bankValue: (newState.bankValue || 0) + snap.offlineEarnings * seconds,
+    population: populationAfter(newState, snap, seconds, context),
+    bankValue: (newState.bankValue || 0) + earned,
     eggsDelivered: {
       ...newState.eggsDelivered,
       [newState.currentEgg]: (newState.eggsDelivered[newState.currentEgg] || 0) + passiveEggs,
     },
   };
 
-  const finalSnap = computeSnapshot(newState, context, { skipGrowth: true });
+  const finalSnap = autoSnapshot(newState, context);
   waitAction.endState = finalSnap;
   waitAction.totalTimeSeconds = seconds;
-  waitAction.bankDelta = snap.offlineEarnings * seconds;
+  waitAction.bankDelta = earned;
 
   actions.push(waitAction);
 
@@ -171,9 +173,10 @@ export function advanceTimeWithBoundaries(
       else if (targetEvent === 'earnings_boost') actionType = 'wait_for_earnings_boost';
       else if (targetEvent === 'earnings_boost_end') actionType = 'wait_for_earnings_boost_end';
 
-      const snap = computeSnapshot(currentState, context, { skipGrowth: true });
+      const snap = autoSnapshot(currentState, context);
       const waitAction = createSimAction(actionType, { totalTimeSeconds: stepSeconds });
       const passiveEggs = calculateEggsDeliveredForTime(stepSeconds, snap);
+      const earned = earnedOver(snap, stepSeconds, context);
 
       // When this step lands EXACTLY on a known calendar boundary (`targetEvent` set), derive the
       // resulting `lastStepTime`/`elapsedSeconds` by working BACKWARD from that boundary's own exact
@@ -202,14 +205,15 @@ export function advanceTimeWithBoundaries(
       currentState = {
         ...currentState,
         lastStepTime: nextLastStepTime,
-        bankValue: (currentState.bankValue || 0) + snap.offlineEarnings * stepSeconds,
+        population: populationAfter(currentState, snap, stepSeconds, context),
+        bankValue: (currentState.bankValue || 0) + earned,
         eggsDelivered: { ...currentState.eggsDelivered, [currentState.currentEgg]: (currentState.eggsDelivered[currentState.currentEgg] || 0) + passiveEggs },
       };
 
-      const finalSnap = computeSnapshot(currentState, context, { skipGrowth: true });
+      const finalSnap = autoSnapshot(currentState, context);
       waitAction.endState = finalSnap;
       waitAction.totalTimeSeconds = stepSeconds;
-      waitAction.bankDelta = snap.offlineEarnings * stepSeconds;
+      waitAction.bankDelta = earned;
 
       actions.push(waitAction);
       elapsedSeconds = nextElapsedSeconds;
@@ -229,7 +233,7 @@ export function advanceTimeWithBoundaries(
         const totalSiloSeconds = totalAwayTime(currentState.siloCount, siloCapacityLevel) * 60;
         const creditSeconds = Math.min(trailingIdleSeconds(actions), totalSiloSeconds);
         if (creditSeconds > 0) {
-          const preBoostSnap = computeSnapshot(currentState, context, { skipGrowth: true });
+          const preBoostSnap = autoSnapshot(currentState, context);
           const delta = preBoostSnap.offlineEarnings * creditSeconds;
           if (delta > 0) {
             const modifyBank = createSimAction('modify_bank', {
@@ -241,7 +245,7 @@ export function advanceTimeWithBoundaries(
             });
             currentState = applyAction(currentState, modifyBank);
             modifyBank.bankDelta = delta;
-            modifyBank.endState = computeSnapshot(currentState, context, { skipGrowth: true });
+            modifyBank.endState = autoSnapshot(currentState, context);
             actions.push(modifyBank);
           }
         }
@@ -252,7 +256,7 @@ export function advanceTimeWithBoundaries(
         multiplier: 2,
       });
       currentState = applyAction(currentState, toggleBoost);
-      toggleBoost.endState = computeSnapshot(currentState, context, { skipGrowth: true });
+      toggleBoost.endState = autoSnapshot(currentState, context);
       actions.push(toggleBoost);
     }
 
@@ -268,7 +272,7 @@ export function advanceTimeWithBoundaries(
         // WaitForEventActions.vue, actionHelpers.ts).
       });
       currentState = applyAction(currentState, toggleSale);
-      toggleSale.endState = computeSnapshot(currentState, context, { skipGrowth: true });
+      toggleSale.endState = autoSnapshot(currentState, context);
       actions.push(toggleSale);
     }
   }

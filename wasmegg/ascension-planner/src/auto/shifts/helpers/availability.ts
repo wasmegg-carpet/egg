@@ -15,7 +15,8 @@ import type { Action } from '@/types/actions/meta';
 import { createSimAction } from '@/types/actions/meta';
 import type { VirtueEgg } from '@/types';
 import type { AvailabilityHold } from 'lib/planners/types/actions/wait';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot, earnedOver, populationAfter, rampFor } from '@/auto/habGrowth';
+import { getTimeToSave } from '../../../engine/apply';
 import { applyAction } from '../../../engine/apply';
 import { advanceAllowed, blockReasonAt, nextAllowedAt, type Level } from '@/lib/availability/schedule';
 import { computeTEEarned } from '../../te-thresholds';
@@ -135,33 +136,36 @@ export function holdTEPhase(
 
   const egg = state.currentEgg;
   const startEggs = state.eggsDelivered[egg] || 0;
-  const te = peakELR > 0 ? computeTEEarned(startEggs, peakELR, seconds) : { teEarned: 0, finalEggsDelivered: startEggs };
+  const te = peakELR > 0 ? computeTEEarned(startEggs, peakELR, seconds, rampFor(state, context)) : { teEarned: 0, finalEggsDelivered: startEggs };
 
   const action = createSimAction('wait_for_time', { totalTimeSeconds: seconds, availability: holdOf(context, abs, need, held) });
   let next = applyAction({ ...state }, action);
-  const snap = computeSnapshot(next, context, { skipGrowth: true });
+  const snap = autoSnapshot(next, context);
+  const earned = earnedOver(snap, seconds, context);
   next = {
     ...next,
+    population: populationAfter(next, snap, seconds, context),
     lastStepTime: (next.lastStepTime || 0) + seconds,
-    bankValue: (next.bankValue || 0) + snap.offlineEarnings * seconds,
+    bankValue: (next.bankValue || 0) + earned,
     eggsDelivered: { ...next.eggsDelivered, [egg]: te.finalEggsDelivered },
     teEarned: { ...next.teEarned, [egg]: (next.teEarned[egg] || 0) + te.teEarned },
     te: (next.te || 0) + te.teEarned,
   };
-  action.endState = computeSnapshot(next, context, { skipGrowth: true });
+  action.endState = autoSnapshot(next, context);
   action.totalTimeSeconds = seconds;
-  action.bankDelta = snap.offlineEarnings * seconds;
+  action.bankDelta = earned;
   return { actions: [action], elapsedSeconds: seconds, endState: next };
 }
 
 /**
  * The wait before a planned purchase. The plan's own wait when nothing has been held yet (so plans
  * without a schedule are untouched); after a hold, the bank is ahead of the plan's, so the wait is
- * worked out again from the real bank and earnings.
+ * worked out again from the real bank and earnings. With hab growth it always is.
  */
 export function plannedWait(state: EngineState, context: SimulationContext, cost: number, planWait: number, anyHeld: boolean): number {
-  if (!anyHeld) return planWait;
-  const snap = computeSnapshot(state, context, { skipGrowth: true });
+  if (!anyHeld && !context.habGrowth) return planWait;
+  const snap = autoSnapshot(state, context);
+  if (context.habGrowth) return getTimeToSave(cost, snap);
   const short = cost - (state.bankValue || 0);
   if (short <= 0) return 0;
   return snap.offlineEarnings > 0 ? short / snap.offlineEarnings : planWait;

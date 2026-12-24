@@ -35,7 +35,7 @@ export interface TaskResult {
 
 /** One cell, on the maxed base state, with `context`'s gear (`maxedContext`). */
 export function runTask(task: Task, context: SimulationContext): TaskResult {
-  const ctx = contextAt(context, hourStart(task.h));
+  const ctx = contextAt(context, hourStart(task.h), task.te);
   const state = startStateAt(maxedBaseState(), task.te);
   const t0 = performance.now();
   const prefix = task.prefix ?? prefixAt(state, ctx);

@@ -84,6 +84,18 @@ reuses its class's seed when no sale/boost start or end falls within **seed pref
 - A "5-week" practicality floor was tried and dropped: on maxed gear the slowest 3-sale build (start to last sale
   end, hours 0, 24, …, 144) is 2.91 weeks from TE 10 to 120, pinned by the sale calendar; 3.13 at TE 5, 3.31 at TE 1.
 
+## Hab growth below 100 TE (2026-12-24)
+
+- Start TEs below 100 simulate habs filling after each shift (`context.habGrowth`, `src/auto/habGrowth.ts`; `contextAt`
+  sets it from the start TE), at the TE the ascension started with: new TE only counts after a prestige. From 100
+  up, cells are unchanged (compared at 120 and 200) and the file layout is too.
+- Each build carries `fillSeconds` and `filledSeconds`; TABLE_FORMAT.md has the layout and the arithmetic. `tailTo`
+  (both versions) matches the simulator within 1 s (`habGrowth.spec.ts`).
+- With weaker earnings artifacts, a lower row is read but its habs fill at the player's own TE (`shiftedLookup`).
+  The build phase itself still hatches at the row's TE, so it comes out slightly slow, never fast.
+- Its `SIM_CHANGES` entry has `belowTE: 100`, so tables from 100 up aren't listed as behind and can still be extended.
+- Cost: build time per cell within 8% of before (50, 75, 95 TE). Searching over 50 such rows took 1.9 s against 0.7 s.
+
 ## Partial tables (2026-11-14)
 
 - The Table Builder takes a lowest and a highest start TE (50–489 each), e.g. 200–350 for "my TE now to where I'll be

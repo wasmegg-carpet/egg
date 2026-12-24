@@ -8,6 +8,9 @@ import { EGG_ORDER, WEEK_HOURS, type BuildParams } from './cell';
  *  built for an availability schedule) + 32 if the buy-now build (sales 0) (0 = empty), waitStart, saleEnd,
  *  peakELR, delivered x 5]. See TABLE_FORMAT.md. */
 const FIELDS = 9;
+/** With hab growth in any build (start TEs below 100): two more, `fillSeconds` (0 = habs count as full)
+ *  and `filledSeconds`. The header then says `fields: 11`; other tables keep the 9-number layout. */
+const GROWTH_FIELDS = 11;
 
 export interface Cell {
   te: number;
@@ -23,21 +26,28 @@ export interface Cell {
  */
 export function packTable(header: Record<string, unknown> & { from: number; to: number }, cells: Cell[]): Uint8Array<ArrayBuffer> {
   const slots = Math.max(1, ...cells.map(c => c.builds.length));
-  const json = new TextEncoder().encode(JSON.stringify({ ...header, slots }));
+  const growth = cells.some(c => c.builds.some(b => b.fillSeconds));
+  const fields = growth ? GROWTH_FIELDS : FIELDS;
+  const { fields: _old, ...rest } = header;
+  const json = new TextEncoder().encode(JSON.stringify({ ...rest, slots, ...(growth ? { fields } : {}) }));
   const start = Math.ceil((4 + json.length) / 8) * 8;
-  const count = (header.to - header.from + 1) * WEEK_HOURS * slots * FIELDS;
+  const count = (header.to - header.from + 1) * WEEK_HOURS * slots * fields;
   const bytes = new Uint8Array(start + count * 8);
   new DataView(bytes.buffer).setUint32(0, json.length, true);
   bytes.set(json, 4);
   const body = new Float64Array(bytes.buffer, start, count);
   for (const c of cells) {
     c.builds.forEach((b, i) => {
-      const at = (((c.te - header.from) * WEEK_HOURS + c.h) * slots + i) * FIELDS;
+      const at = (((c.te - header.from) * WEEK_HOURS + c.h) * slots + i) * fields;
       body[at] = b.sales + (b.tier13 ? 8 : 0) + (b.humilityFirst ? 16 : 0) + (b.buyNow ? 32 : 0);
       body[at + 1] = b.waitStart;
       body[at + 2] = b.saleEnd;
       body[at + 3] = b.peakELR;
       for (let e = 0; e < EGG_ORDER.length; e++) body[at + 4 + e] = b.delivered[e];
+      if (growth) {
+        body[at + 9] = b.fillSeconds ?? 0;
+        body[at + 10] = b.filledSeconds ?? 0;
+      }
     });
   }
   return bytes;
@@ -57,7 +67,8 @@ export function unpackTable(bytes: Uint8Array): { header: Record<string, unknown
   if (!header || !Number.isInteger(header.from) || !Number.isInteger(header.to) || !Number.isInteger(header.slots))
     throw new Error('that file is not a precomputed table');
   const start = Math.ceil((4 + len) / 8) * 8;
-  const expected = start + (header.to - header.from + 1) * WEEK_HOURS * header.slots * FIELDS * 8;
+  const fields = header.fields ?? FIELDS;
+  const expected = start + (header.to - header.from + 1) * WEEK_HOURS * header.slots * fields * 8;
   if (bytes.byteLength !== expected) throw new Error(`the table is incomplete: ${bytes.byteLength} bytes, its header says ${expected}`);
   const body = new Float64Array(bytes.buffer.slice(bytes.byteOffset + start, bytes.byteOffset + bytes.byteLength));
   const cells: Cell[] = [];
@@ -66,7 +77,7 @@ export function unpackTable(bytes: Uint8Array): { header: Record<string, unknown
       const key = (te - header.from) * WEEK_HOURS + h;
       const builds: BuildParams[] = [];
       for (let i = 0; i < header.slots; i++) {
-        const at = (key * header.slots + i) * FIELDS;
+        const at = (key * header.slots + i) * fields;
         const flags = body[at];
         if (!flags) continue;
         builds.push({
@@ -78,6 +89,7 @@ export function unpackTable(bytes: Uint8Array): { header: Record<string, unknown
           delivered: Array.from(body.subarray(at + 4, at + 4 + EGG_ORDER.length)),
           ...((flags & 16) !== 0 ? { humilityFirst: true } : {}),
           ...((flags & 32) !== 0 ? { buyNow: true } : {}),
+          ...(fields >= GROWTH_FIELDS && body[at + 9] > 0 ? { fillSeconds: body[at + 9], filledSeconds: body[at + 10] } : {}),
         });
       }
       cells.push({ te, h, builds });

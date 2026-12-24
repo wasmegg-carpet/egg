@@ -1,6 +1,6 @@
 import type { Action } from '@/types/actions/meta';
 import type { EngineState, SimulationContext, ShiftResult } from '../types';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot, earnedOver, populationAfter, rampFor, type DeliveryRamp } from '@/auto/habGrowth';
 import { applyAction } from '../../engine/apply';
 import { createSimAction } from '@/types/actions/meta';
 import { shiftCost } from 'lib';
@@ -178,13 +178,16 @@ export interface TEDeadlineDistribution {
  * @param lockedEggs - Eggs whose TE-earning shift has already run this ascension and won't run
  *   again; excluded from both `targets` and `partial` for the same reason as in
  *   `distributeTargetTE`/`solveTEForTimeBudget`.
+ * @param rampOf - With hab growth, how each egg's own wait climbs to `peakELR`: the first TE on an egg
+ *   then also costs filling its habs. The order TE are handed out in is the same either way.
  */
 export function solveTEDistributionForDeadline(
   currentTEs: Record<VirtueEgg, number>,
   currentEggsDelivered: Record<VirtueEgg, number>,
   peakELR: number,
   timeBudgetSeconds: number,
-  lockedEggs: VirtueEgg[] = []
+  lockedEggs: VirtueEgg[] = [],
+  rampOf?: (egg: VirtueEgg) => DeliveryRamp | undefined
 ): TEDeadlineDistribution {
   const targets = { ...currentTEs };
 
@@ -194,13 +197,24 @@ export function solveTEDistributionForDeadline(
 
   const eggsDelivered = { ...currentEggsDelivered };
   let remainingTime = timeBudgetSeconds;
-  let next = findCheapestNextTE(targets, eggsDelivered, peakELR, lockedEggs);
+  // With a ramp: seconds already spent on each egg, which is how far up its ramp it is.
+  const spent: Partial<Record<VirtueEgg, number>> = {};
+  const findNext = () => {
+    const cheapest = findCheapestNextTE(targets, eggsDelivered, peakELR, lockedEggs);
+    const ramp = cheapest && rampOf?.(cheapest.egg);
+    if (!cheapest || !ramp) return cheapest;
+    const { egg } = cheapest;
+    const whole = timeToEarnTE(currentEggsDelivered[egg] || 0, peakELR, targets[egg] + 1 - currentTEs[egg], ramp);
+    return { egg, time: Math.max(0, whole - (spent[egg] || 0)) };
+  };
+  let next = findNext();
 
   while (next && next.time <= remainingTime) {
     remainingTime -= next.time;
+    spent[next.egg] = (spent[next.egg] || 0) + next.time;
     targets[next.egg]++;
     eggsDelivered[next.egg] = getThresholdForTE(targets[next.egg]);
-    next = findCheapestNextTE(targets, eggsDelivered, peakELR, lockedEggs);
+    next = findNext();
   }
 
   // `next` here is either null (nothing left that can ever take more TE) or the cheapest
@@ -209,7 +223,10 @@ export function solveTEDistributionForDeadline(
     return { targets, partial: null };
   }
 
-  const { finalEggsDelivered } = computeTEEarned(eggsDelivered[next.egg] || 0, peakELR, remainingTime);
+  const ramp = rampOf?.(next.egg);
+  const { finalEggsDelivered } = ramp
+    ? computeTEEarned(currentEggsDelivered[next.egg] || 0, peakELR, (spent[next.egg] || 0) + remainingTime, ramp)
+    : computeTEEarned(eggsDelivered[next.egg] || 0, peakELR, remainingTime);
   return { targets, partial: { egg: next.egg, eggsDelivered: finalEggsDelivered } };
 }
 
@@ -257,7 +274,7 @@ export function runTEWaitShift(
     currentState = applyAction(currentState, shiftAction);
 
     // Decoration
-    const finalSnap = computeSnapshot(currentState, context, { skipGrowth: true });
+    const finalSnap = autoSnapshot(currentState, context);
     shiftAction.endState = finalSnap;
     shiftAction.totalTimeSeconds = 0;
 
@@ -270,10 +287,11 @@ export function runTEWaitShift(
   const neededTE = Math.max(0, targetTEForEgg - currentTE);
 
   if (neededTE > 0) {
-    const rawWaitTime = timeToEarnTE(currentEggsDelivered, peakELR, neededTE);
+    const ramp = rampFor(currentState, context);
+    const rawWaitTime = timeToEarnTE(currentEggsDelivered, peakELR, neededTE, ramp);
     const waitTime = rawWaitTime === Infinity ? rawWaitTime : Math.min(rawWaitTime, maxWaitSeconds);
     if (waitTime > 0 && waitTime !== Infinity) {
-      const teResult = computeTEEarned(currentEggsDelivered, peakELR, waitTime);
+      const teResult = computeTEEarned(currentEggsDelivered, peakELR, waitTime, ramp);
 
       const waitAction = createSimAction('wait_for_te', {
         egg,
@@ -289,19 +307,21 @@ export function runTEWaitShift(
       
       // Update state manually because applyAction doesn't know about TE tracking or time
       currentState = applyAction(currentState, waitAction);
-      const snap = computeSnapshot(currentState, context, { skipGrowth: true });
+      const snap = autoSnapshot(currentState, context);
       currentState.lastStepTime = (currentState.lastStepTime || 0) + waitTime;
-      currentState.bankValue += snap.offlineEarnings * waitTime;
+      const earned = earnedOver(snap, waitTime, context);
+      currentState.bankValue += earned;
+      currentState.population = populationAfter(currentState, snap, waitTime, context);
       
       currentState.eggsDelivered = { ...currentState.eggsDelivered, [egg]: teResult.finalEggsDelivered };
       currentState.teEarned = { ...currentState.teEarned, [egg]: (currentState.teEarned[egg] || 0) + teResult.teEarned };
       currentState.te += teResult.teEarned;
       
       // Decoration
-      const finalSnap = computeSnapshot(currentState, context, { skipGrowth: true });
+      const finalSnap = autoSnapshot(currentState, context);
       waitAction.endState = finalSnap;
       waitAction.totalTimeSeconds = waitTime;
-      waitAction.bankDelta = snap.offlineEarnings * waitTime;
+      waitAction.bankDelta = earned;
 
       actions.push(waitAction);
       elapsedSeconds += waitTime;

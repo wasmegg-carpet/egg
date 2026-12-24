@@ -1,7 +1,7 @@
 import type { Action } from '@/types/actions/meta';
 import { createSimAction } from '@/types/actions/meta';
 import type { EngineState, SimulationContext, ShiftResult } from '../../types';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot } from '@/auto/habGrowth';
 import { applyAction } from '../../../engine/apply';
 import { advanceTimeFlat } from './advanceTime';
 import { absTimeOf, holdBuildPhase, landingDelay, plannedWait } from './availability';
@@ -47,7 +47,7 @@ function buildVehiclePlanningInputs(currentState: EngineState, context: Simulati
 
   const maxSlots = calculateMaxVehicleSlots(currentState.researchLevels);
   const maxTrainLength = calculateMaxTrainLength(currentState.researchLevels);
-  const startSnapshot = computeSnapshot(currentState, context, { skipGrowth: true });
+  const startSnapshot = autoSnapshot(currentState, context);
 
   return { costModifiers, multipliers, maxSlots, maxTrainLength, startSnapshot };
 }
@@ -118,7 +118,7 @@ function executeVehicleSteps(
 
     currentState = applyAction(currentState, action);
 
-    const finalSnap = computeSnapshot(currentState, context, { skipGrowth: true });
+    const finalSnap = autoSnapshot(currentState, context);
     action.endState = finalSnap;
     action.totalTimeSeconds = 0;
     action.bankDelta = -step.cost;

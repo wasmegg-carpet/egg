@@ -1,7 +1,7 @@
 import type { Action } from '@/types/actions/meta';
 import { createSimAction } from '@/types/actions/meta';
 import type { EngineState, SimulationContext, ShiftResult } from '../../types';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot } from '@/auto/habGrowth';
 import { applyAction } from '../../../engine/apply';
 import { advanceTimeFlat } from './advanceTime';
 import { absTimeOf, holdBuildPhase, landingDelay, plannedWait } from './availability';
@@ -42,7 +42,7 @@ export function runHabPurchasePlan(
     artifactMultiplier: artifactMods.habCapacity.totalMultiplier,
   };
 
-  const startSnapshot = computeSnapshot(currentState, context, { skipGrowth: true });
+  const startSnapshot = autoSnapshot(currentState, context);
   const plan = simulateHabPurchases(
     startSnapshot,
     currentState.habIds,
@@ -74,7 +74,7 @@ export function runHabPurchasePlan(
     const action = createSimAction('buy_hab', { slotIndex: step.slotIndex, habId: step.habId }, step.cost);
     currentState = applyAction(currentState, action);
 
-    const finalSnap = computeSnapshot(currentState, context, { skipGrowth: true });
+    const finalSnap = autoSnapshot(currentState, context);
     action.endState = finalSnap;
     action.totalTimeSeconds = 0;
     action.bankDelta = -step.cost;

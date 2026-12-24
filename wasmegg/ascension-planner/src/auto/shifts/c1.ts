@@ -11,7 +11,7 @@ import {
   createMilestoneShiftHelpers,
 } from './helpers/milestones';
 import { applyDecoratedAction } from './helpers/actionHelpers';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot } from '@/auto/habGrowth';
 import { isResearchSaleActive, getNextSaleEnd } from 'lib/planners/events';
 import { getOptimalEarningsSet, activeSlots } from '@/lib/artifacts';
 import { socketEarningsStones } from '../loadout/resolve';
@@ -226,7 +226,7 @@ export function runC1(
   buyWhilePassingCheck(
     () => {
       const state = roiHelpers.getState();
-      const snapshot = computeSnapshot(state, context, { skipGrowth: true });
+      const snapshot = autoSnapshot(state, context);
       const absTime = roiHelpers.getAbsTime();
       const isSale = isResearchSaleActive(absTime);
       const ranked = rankResearchByROI(

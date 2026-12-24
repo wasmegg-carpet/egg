@@ -13,7 +13,8 @@ All numbers are little-endian.
 2. `n` bytes of UTF-8 JSON: the header (`TableHeader` in `table.ts`). Readers need `from`, `to` and
    `slots`; the rest describes how the table was built (gear, simulator version, peak rate, ...).
 3. Zero padding up to the next multiple of 8 bytes.
-4. The body: `float64` values, `(to - from + 1) × 168 × slots × 9` of them.
+4. The body: `float64` values, `(to - from + 1) × 168 × slots × 9` of them (`× 11` when the header has
+   `fields: 11`: see "Hab growth" below).
 
 The body is indexed by start TE, then hour, then slot:
 
@@ -86,6 +87,22 @@ rest as empty slots (`flags` 0). Readers must skip empty slots rather than assum
 4. **Nothing else:** durations, rates and egg counts read exactly as before.
 
 A reader that ignores bit 32 still prices buy-now builds correctly; it only labels them "0-sale".
+
+## Hab growth: 11 numbers per build
+
+A table with start TEs below 100 has `fields: 11` in its header, and every build has two more numbers. Tables
+without such rows have no `fields` and keep the 9-number layout, byte for byte.
+
+| # | Field | Meaning |
+|---|---|---|
+| 9 | `fillSeconds` | Seconds for empty habs to fill to `peakELR`. **0: habs count as always full** (start TEs of 100 and up). |
+| 10 | `filledSeconds` | How many of those had passed when the TE waits began. |
+
+A shift empties the habs, so each egg's wait starts from nothing except the first (Kindness, or Humility with
+`flags & 16`), which starts at `filledSeconds`. The rate climbs in a straight line to `peakELR`: `t` seconds from
+empty lay `peakELR · t² / (2 · fillSeconds)` eggs up to `fillSeconds`, then `peakELR · (t - fillSeconds / 2)`
+(`src/lib/habRamp.ts`). A reader that takes 9 numbers per build must refuse these files; checking the body's
+length, as ours always has, does that.
 
 ## Reference implementations
 

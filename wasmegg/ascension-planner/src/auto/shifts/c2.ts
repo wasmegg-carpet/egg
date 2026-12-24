@@ -1,7 +1,7 @@
 import type { EngineState, SimulationContext, ShiftResult } from '../types';
 import { getResearchById, isTierUnlocked } from '../../calculations/commonResearch';
 import { rankResearchByROI } from 'lib/planners/calculations/researchRanking';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot } from '@/auto/habGrowth';
 import { maxSilos } from 'lib/planners/stores/silos';
 import { isResearchSaleActive, getNextSaleEnd } from 'lib/planners/events';
 import { buildR1LookaheadNotePayload } from 'lib/planners/actions/notes';
@@ -179,7 +179,7 @@ export function runR1LookaheadEarningsBuy(
   const siloCap = maxSilos(startState.proPermit);
   while (!(best.score.siloCount >= siloCap && helpers.getElapsedSeconds() >= best.score.totalSeconds)) {
     const state = helpers.getState();
-    const snapshot = computeSnapshot(state, context, { skipGrowth: true });
+    const snapshot = autoSnapshot(state, context);
     const absTime = helpers.getAbsTime();
     const ranked = rankResearchByROI(
       state.researchLevels,

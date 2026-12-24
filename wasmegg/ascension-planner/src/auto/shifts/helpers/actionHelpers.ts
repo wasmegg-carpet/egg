@@ -11,7 +11,7 @@ import type { Action, VirtueEgg } from '@/types';
 import { createSimAction } from '@/types/actions/meta';
 import { shiftCost } from 'lib';
 import type { EngineState, SimulationContext } from '../../types';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot } from '@/auto/habGrowth';
 import { applyAction } from '../../../engine/apply';
 import { isResearchSaleActive } from 'lib/planners/events';
 
@@ -31,7 +31,7 @@ export function applyDecoratedAction(
   bankDelta: number = 0
 ): { state: EngineState; action: Action } {
   const newState = applyAction(state, action);
-  action.endState = computeSnapshot(newState, context, { skipGrowth: true });
+  action.endState = autoSnapshot(newState, context);
   action.totalTimeSeconds = 0;
   action.bankDelta = bankDelta;
   return { state: newState, action };

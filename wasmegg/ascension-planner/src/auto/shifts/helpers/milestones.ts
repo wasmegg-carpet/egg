@@ -24,7 +24,7 @@ function researchItems(items: ChainItem[]): MilestoneChainItem[] {
 }
 import { getSaleAwareTimeToSave, shouldDeferToNextSale } from 'lib/planners/calculations/researchROI';
 import { calculateArtifactModifiers } from '../../../lib/artifacts';
-import { computeSnapshot } from 'lib/planners/engine/compute';
+import { autoSnapshot, fullHabsSnapshot } from '@/auto/habGrowth';
 import { applyAction, boostTransitionsFrom } from '../../../engine/apply';
 import { advanceTimeWithBoundaries } from './advanceTime';
 import { holdBuildPhase, landingDelay } from './availability';
@@ -114,7 +114,7 @@ export function createMilestoneShiftHelpers(
     if (currentLevel >= research.levels) return false;
     if (!isTierUnlocked(currentState.researchLevels, research.tier)) return false;
 
-    const snapshot = computeSnapshot(currentState, context, { skipGrowth: true });
+    const snapshot = autoSnapshot(currentState, context);
     const absTime = getAbsTime();
     const isSaleActive = isResearchSaleActive(absTime);
     const transitions = boostTransitionsFrom(snapshot, absTime);
@@ -195,7 +195,7 @@ export function createMilestoneShiftHelpers(
 
     currentState = applyAction(currentState, action);
 
-    const finalSnap = computeSnapshot(currentState, context, { skipGrowth: true });
+    const finalSnap = autoSnapshot(currentState, context);
     action.endState = finalSnap;
     action.totalTimeSeconds = 0;
     action.bankDelta = -purchase.price;
@@ -221,7 +221,7 @@ export function createMilestoneShiftHelpers(
     if (currentLevel >= research.levels) return null;
     if (!isTierUnlocked(currentState.researchLevels, research.tier)) return null;
 
-    const snapshot = computeSnapshot(currentState, context, { skipGrowth: true });
+    const snapshot = autoSnapshot(currentState, context);
     if (snapshot.offlineEarnings <= 0) return null;
     const absTime = getAbsTime();
     const isSaleActive = isResearchSaleActive(absTime);
@@ -268,7 +268,7 @@ export function createMilestoneShiftHelpers(
    */
   const addNotification = (payload: NotificationPayload) => {
     const action = createSimAction('notification', payload, 0);
-    action.endState = computeSnapshot(startState, context, { skipGrowth: true });
+    action.endState = autoSnapshot(startState, context);
     action.totalTimeSeconds = 0;
     actions.unshift(action);
   };
@@ -375,7 +375,8 @@ export function runSmartBuyForSeconds(
   let totalSpent = 0;
 
   while (helpers.getElapsedSeconds() <= timeLimit) {
-    const snapshot = computeSnapshot(helpers.getState(), context, { skipGrowth: true });
+    // Judged at full habs: right after a shift nothing is quick to save for, however cheap it is.
+    const snapshot = fullHabsSnapshot(helpers.getState(), context);
     const isSale = isResearchSaleActive(helpers.getAbsTime());
     const candidate = findSmartBuyCandidate(
       helpers.getState().researchLevels,
@@ -431,7 +432,7 @@ export function runTierUnlockMilestone(
 ): ShiftResult {
   const helpers = createMilestoneShiftHelpers(startState, context, roiDeadlineOverride);
 
-  const startSnapshot = computeSnapshot(startState, context, { skipGrowth: true });
+  const startSnapshot = autoSnapshot(startState, context);
   const absoluteSimTimeAtStart = helpers.getAbsTime();
   const mods = helpers.getModifiers();
 
@@ -510,7 +511,7 @@ export function runResearchMilestoneIfWorthwhile(
   const noop: ShiftResult = { actions: [], elapsedSeconds: 0, endState: startState };
 
   const helpers = createMilestoneShiftHelpers(startState, context, roiDeadlineOverride);
-  const startSnapshot = computeSnapshot(startState, context, { skipGrowth: true });
+  const startSnapshot = autoSnapshot(startState, context);
   const absoluteSimTimeAtStart = helpers.getAbsTime();
   const mods = helpers.getModifiers();
   // See `runTierUnlockMilestone`'s comment above — same fix, same reasoning.

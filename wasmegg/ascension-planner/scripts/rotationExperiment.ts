@@ -127,7 +127,7 @@ function evaluate(rotation: string, te: number, hour: number = SEED_HOURS.sale, 
   const t0 = Date.now();
   const shiftSaving = ROTATIONS[rotation];
   const base: SimulationContext = { ...maxedContext(), ...(shiftSaving ? { shiftSaving } : {}) };
-  const ctx = contextAt(base, hourStart(hour));
+  const ctx = contextAt(base, hourStart(hour), te);
   table ??= k3Record(maxedContext());
   const start = startStateAt(maxedBaseState(), te);
 

@@ -1,14 +1,16 @@
+import { eggsOver, secondsForEggs, type DeliveryRamp } from './habGrowth';
 import { TE_BREAKPOINTS, countTEThresholdsPassed, getThresholdForTE } from '@/lib/truthEggs';
 
 /**
- * Given a constant ELR, how many TE are earned in a given time?
+ * How many TE are earned in a given time at a constant ELR, or climbing to it along `ramp`?
  */
 export function computeTEEarned(
   currentEggsDelivered: number,
   elrPerSecond: number,
   durationSeconds: number,
+  ramp?: DeliveryRamp,
 ): { teEarned: number; finalEggsDelivered: number } {
-  const finalEggsDelivered = currentEggsDelivered + elrPerSecond * durationSeconds;
+  const finalEggsDelivered = currentEggsDelivered + eggsOver(durationSeconds, elrPerSecond, ramp);
   const startTE = countTEThresholdsPassed(currentEggsDelivered);
   const endTE = countTEThresholdsPassed(finalEggsDelivered);
   
@@ -19,12 +21,13 @@ export function computeTEEarned(
 }
 
 /**
- * How long to earn N more TE at a constant ELR?
+ * How long to earn N more TE at a constant ELR, or climbing to it along `ramp`?
  */
 export function timeToEarnTE(
   currentEggsDelivered: number,
   elrPerSecond: number,
   targetAdditionalTE: number,
+  ramp?: DeliveryRamp,
 ): number {
   if (targetAdditionalTE <= 0) return 0;
   if (elrPerSecond <= 0) return Infinity;
@@ -41,7 +44,7 @@ export function timeToEarnTE(
   // Add a tiny buffer (1ms) to ensure we cross the threshold despite floating point noise.
   // This prevents rounding errors where computeTEEarned might report targetTE - 1
   // because the final egg count was 3.4029999999999998e19 instead of 3.403e19.
-  return Math.max(0, needed / elrPerSecond + 0.001);
+  return Math.max(0, secondsForEggs(needed, elrPerSecond, ramp) + 0.001);
 }
 
 /**

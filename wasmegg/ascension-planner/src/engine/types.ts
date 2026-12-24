@@ -66,6 +66,12 @@ export interface SimulationContext {
   loadoutInputs?: import('@/auto/loadout/types').AutoLoadoutInputs;
   deferForEarningsMode: boolean;
   /**
+   * Auto planner only: habs start empty after each shift and fill at the hatchery rate, worked out at
+   * `te`, the TE claimed when the ascension started (auto/habGrowth.ts). Absent means habs count as
+   * always full, so tables and other callers are unchanged.
+   */
+  habGrowth?: { te: number };
+  /**
    * Auto planner only: the player's availability schedule, compiled (lib/availability). Absent means
    * always available, and every availability code path is skipped, so plans are unchanged.
    */

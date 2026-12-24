@@ -4,7 +4,8 @@
  *
  * LAYOUT. A little-endian uint32 header length, the header as UTF-8 JSON, padding to 8 bytes, then
  * float64s: for each start TE `from..to`, each of the 168 Pacific hours, `slots` builds of nine
- * numbers: [sales + 8 if tier 13 (0 = empty), waitStart, saleEnd, peakELR, delivered x 5].
+ * numbers: [sales + 8 if tier 13 (0 = empty), waitStart, saleEnd, peakELR, delivered x 5]; eleven when the
+ * header says so (`fields`), adding fillSeconds and filledSeconds (tables with start TEs below 100).
  */
 import { canonicalDelivered, EGG_ORDER, rebase, WEEK_HOURS, type BuildParams } from './precomputedLeg';
 import type { BuildLookup } from './routeFinder';
@@ -22,6 +23,8 @@ export interface TableHeader {
   from: number;
   to: number;
   slots: number;
+  /** Numbers per build: absent means 9; 11 in tables with hab growth (start TEs below 100). */
+  fields?: number;
   builtAt: string;
   /** The simulator commit the cells came from (scripts/simVersion.ts). */
   simVersion?: string;
@@ -119,7 +122,8 @@ export function readTable(buffer: ArrayBuffer): Table {
   const start = Math.ceil((4 + len) / 8) * 8;
   // A file cut short would read its missing cells as empty, and the finder would quietly route
   // around them.
-  const expected = start + (header.to - header.from + 1) * WEEK_HOURS * header.slots * FIELDS * 8;
+  const fields = header.fields ?? FIELDS;
+  const expected = start + (header.to - header.from + 1) * WEEK_HOURS * header.slots * fields * 8;
   if (!(header.slots > 0) || buffer.byteLength !== expected)
     throw new Error(`the precomputed table is incomplete (${buffer.byteLength} of ${expected} bytes)`);
   const body = new Float64Array(buffer, start);
@@ -133,7 +137,7 @@ export function readTable(buffer: ArrayBuffer): Table {
       if (hit) return hit;
       const builds: BuildParams[] = [];
       for (let i = 0; i < header.slots; i++) {
-        const at = (key * header.slots + i) * FIELDS;
+        const at = (key * header.slots + i) * fields;
         const flags = body[at];
         if (!flags) continue;
         builds.push({
@@ -145,6 +149,7 @@ export function readTable(buffer: ArrayBuffer): Table {
           delivered: Array.from(body.subarray(at + 4, at + 4 + EGG_ORDER.length)),
           ...((flags & 16) !== 0 ? { humilityFirst: true } : {}),
           ...((flags & 32) !== 0 ? { buyNow: true } : {}),
+          ...(fields >= 11 && body[at + 9] > 0 ? { fillSeconds: body[at + 9], filledSeconds: body[at + 10] } : {}),
         });
       }
       cache.set(key, builds);
@@ -158,7 +163,8 @@ export function readTable(buffer: ArrayBuffer): Table {
  * reads the row at `te - shift`, rounded down so a route never promises more than the artifacts earn.
  * Each build is restated from `te`'s canonical counts, the eggs it delivers itself carried over (they
  * come from earnings, not from the TE it started at), so `rebase`, the stops and every TE shown stay
- * the player's real TE. `shift` 0 is the table itself.
+ * the player's real TE. Habs fill at the player's real TE too (each TE hatches ×1.1), not the row's.
+ * `shift` 0 is the table itself.
  */
 export function shiftedLookup(table: Table, shift: number): BuildLookup {
   const peak = tablePeak(table);
@@ -174,7 +180,10 @@ export function shiftedLookup(table: Table, shift: number): BuildLookup {
     if (hit !== undefined) return hit;
     const row = Math.floor(te - shift);
     const raw = table.lookup(row, hour);
-    const builds = raw && raw.map(b => rebase(b, row, canonicalDelivered(te)));
+    const builds = raw && raw.map(b => {
+      const moved = rebase(b, row, canonicalDelivered(te));
+      return moved.fillSeconds ? { ...moved, fillSeconds: moved.fillSeconds / 1.1 ** (te - row) } : moved;
+    });
     cache.set(key, builds);
     return builds;
   };

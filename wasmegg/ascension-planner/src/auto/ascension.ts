@@ -1,6 +1,7 @@
 import { type Action, generateActionId } from '@/types/actions/meta';
 import { holdTEPhase, holdThenShiftIfNeeded } from './shifts/helpers/availability';
 import { computeSnapshot } from 'lib/planners/engine/compute';
+import { rampFor } from './habGrowth';
 import { countTEThresholdsPassed, getThresholdForTE } from '@/lib/truthEggs';
 import { timeToEarnTE } from './te-thresholds';
 import { computeShiftCosts } from './se-tracker';
@@ -618,7 +619,9 @@ export function runAscension(
       targets = distributeTargetTE(state.eggsDelivered, targetTE, lockedEggs);
     } else if (targetEndTime) {
       const remaining = Math.max(0, targetEndTime - (startTime + elapsedSeconds));
-      const dist = solveTEDistributionForDeadline(currentTEs, state.eggsDelivered, peakELR, remaining, lockedEggs);
+      const dist = solveTEDistributionForDeadline(
+        currentTEs, state.eggsDelivered, peakELR, remaining, lockedEggs, e => rampFor(state, context, e !== state.currentEgg)
+      );
       targets = dist.targets;
       maxWaitSeconds = remaining;
       // This shift's own egg is the one with fractional leftover progress at the deadline: ask
@@ -918,7 +921,8 @@ export function runContinueCurrent(
     ? distributeTargetTE(currentState.eggsDelivered, targetTE)
     : hasDeadline
       ? solveTEDistributionForDeadline(
-          currentTEs, currentState.eggsDelivered, currentELR, Math.max(0, targetEndTime! - startTime)
+          currentTEs, currentState.eggsDelivered, currentELR, Math.max(0, targetEndTime! - startTime), [],
+          e => rampFor(currentState, context, e !== currentState.currentEgg)
         ).targets
       : { ...currentTEs };
 
@@ -975,7 +979,10 @@ export function runContinueCurrent(
         humility: countTEThresholdsPassed(currentState.eggsDelivered['humility'] || 0),
         kindness: countTEThresholdsPassed(currentState.eggsDelivered['kindness'] || 0),
       };
-      const dist = solveTEDistributionForDeadline(postLoopTEs, currentState.eggsDelivered, currentELR, remaining);
+      const dist = solveTEDistributionForDeadline(
+        postLoopTEs, currentState.eggsDelivered, currentELR, remaining, [],
+        e => rampFor(currentState, context, e !== currentState.currentEgg)
+      );
       if (dist.partial) {
         currentState.lastStepTime = totalElapsedSeconds;
         const result = runTEWaitShift(

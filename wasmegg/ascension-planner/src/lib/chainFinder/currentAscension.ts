@@ -32,7 +32,9 @@ import { epicResearchDefs } from 'lib/planners/epicResearch';
 import { getColleggtibleTiers, modifiersFromColleggtibleTiers } from 'lib/collegtibles';
 import { EGG_ORDER, type BuildParams } from './precomputedLeg';
 import { detectBuildStep, type BuildStep } from '@/auto/buildStep';
-import { TIER_13_MIN_STARTING_TE } from '@/buildTable/cell';
+import { fillOf, TIER_13_MIN_STARTING_TE } from '@/buildTable/cell';
+import { habGrowthFor, rampFor } from '@/auto/habGrowth';
+import { rampEggs } from '@/lib/habRamp';
 import type { ContinueBuildInput } from './continueBuilds';
 import type { VirtueEgg } from '@/types';
 
@@ -68,8 +70,11 @@ export function readCurrentAscension(backup: ei.IBackup, now: number): CurrentAs
   // Permanent progress (soul eggs, shifts, tank) from the loaded save; the egg counts from this backup.
   const base = { ...createBaseEngineState(null), eggsDelivered: progress.eggsDelivered, teEarned: progress.teEarned };
   const state = makeContinueState(base, farm, backup, getOptimalEarningsSet(backup));
+  const claimedTE = Object.values(progress.teEarned).reduce((a, b) => a + (b || 0), 0);
   const context = {
     ...getSimulationContext(),
+    // Its habs fill at the claimed TE: what it has earned since only counts at the next prestige.
+    habGrowth: habGrowthFor(claimedTE),
     epicResearchLevels: epicResearchOf(backup),
     colleggtibleModifiers: modifiersFromColleggtibleTiers(getColleggtibleTiers(backup)),
     ascensionStartTime: now,
@@ -81,13 +86,23 @@ export function readCurrentAscension(backup: ei.IBackup, now: number): CurrentAs
   const delivered = { ...progress.eggsDelivered };
   // runContinueCurrent's catch-up: every egg laid since the backup, at the farm's rate.
   const lastSync = backup.approxTime && backup.approxTime > 1e9 ? backup.approxTime : 0;
-  const catchUpEggs = lastSync && now > lastSync && elr > 0 ? elr * (now - lastSync) : 0;
+  const away = lastSync && now > lastSync && elr > 0 ? now - lastSync : 0;
+  const ramp = rampFor(state, context);
+  const fill = ramp && elr > 0 ? fillOf(ramp, elr) : null;
+  const catchUpEggs = fill
+    ? rampEggs(fill.filledSeconds + away, elr, fill.fillSeconds) - rampEggs(fill.filledSeconds, elr, fill.fillSeconds)
+    : elr * away;
+  if (ramp) state.population = Math.max(ramp.population, Math.min(ramp.habCapacity, ramp.population + ramp.chickensPerSecond * away));
   delivered[state.currentEgg] = (delivered[state.currentEgg] || 0) + catchUpEggs;
 
-  const claimedTE = Object.values(progress.teEarned).reduce((a, b) => a + (b || 0), 0);
   const fromDelivered = EGG_ORDER.reduce((n, e) => n + countTEThresholdsPassed(delivered[e] || 0), 0);
   const counts = EGG_ORDER.map(e => delivered[e] || 0);
   const build: BuildParams = { sales: 0, tier13: false, waitStart: 0, saleEnd: 0, peakELR: elr, delivered: counts };
+  if (fill) {
+    build.fillSeconds = fill.fillSeconds;
+    build.filledSeconds = Math.min(fill.fillSeconds, fill.filledSeconds + away);
+    build.firstEgg = EGG_ORDER.indexOf(state.currentEgg);
+  }
 
   const buildStep = detectBuildStep(state);
   // From now, with the catch-up's eggs counted, as the Auto Planner's Continue starts.

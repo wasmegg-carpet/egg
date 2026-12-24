@@ -40,6 +40,9 @@ const header = (over: Partial<TableHeader> = {}): TableHeader => ({
   ...over,
 });
 
+/** What a 120+ table built at the first change lacks: changes to lower start TEs only don't count. */
+const sinceFirst = SIM_CHANGES.slice(1).filter(c => !c.belowTE);
+
 describe('tablesForDelivery', () => {
   it('keeps one entry per file, a built name over its alias, for the exact set only', () => {
     const entries = [
@@ -79,7 +82,7 @@ describe('pickExistingTable', () => {
       [{ entry: line('t'), header: header({ simChange: SIM_CHANGES[0].commit, colleggtibles: fewer }) }],
       false
     )!;
-    expect(old.simChanges).toEqual(SIM_CHANGES.slice(1));
+    expect(old.simChanges).toEqual(sinceFirst);
     expect(old.colleggtibleChanges.map(c => c.id)).toEqual([id]);
   });
 });
@@ -102,7 +105,7 @@ describe('existingFor', () => {
     ];
     const found = existingFor(read, ids, false)!;
     expect(found.entry.name).toBe('mine');
-    expect(changesBehind(found)).toBe(SIM_CHANGES.length - 1);
+    expect(changesBehind(found)).toBe(sinceFirst.length);
     expect(existingFor(read, ['gusset-4-0'], false)).toBeNull();
   });
 });
