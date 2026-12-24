@@ -59,8 +59,8 @@ export const SIM_CHANGES: SimChange[] = [
     note: 'Builds now end right after their last purchase.',
   },
   {
-    commit: 'habgrow1',
-    date: '2026-12-24T09:35:15-06:00',
+    commit: '53aeb970',
+    date: '2026-12-24T09:49:11-06:00',
     note: 'Start TEs below 100 now wait for habs to fill after each shift. About 2 days longer at 50 TE, 7 hours at 70, 1 hour at 90.',
     belowTE: 100,
   },
