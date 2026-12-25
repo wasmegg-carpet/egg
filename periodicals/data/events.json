@@ -30418,5 +30418,23 @@
     "startTimestamp": 1798131600,
     "type": "shell-sale",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1798304400,
+    "id": "event-12-25",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1798218000,
+    "type": "research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798304400,
+    "id": "ultra-12-25",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1798218000,
+    "type": "drone-boost",
+    "ultra": true
   }
 ]
