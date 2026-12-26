@@ -12,6 +12,21 @@ const FIELDS = 9;
  *  and `filledSeconds`. The header then says `fields: 11`; other tables keep the 9-number layout. */
 const GROWTH_FIELDS = 11;
 
+/** Seconds `saleEnd` may fall short of `waitStart` and still be the same moment. They come from two sums that
+ *  round differently (up to 0.0004 s apart in a TE 120-360 table), and most builds' last purchase is when
+ *  their waits begin. */
+const SAME_MOMENT_SECONDS = 0.01;
+
+/**
+ * `saleEnd` as packed: `waitStart` when it's only rounding short of it. The table store refuses a table whose
+ * first build has `saleEnd` before `waitStart`, and `isOneDayBuild` compares the two. No duration changes: the
+ * waits begin at the later of them. A real gap is left alone.
+ */
+function packedSaleEnd(b: BuildParams): number {
+  const short = b.waitStart - b.saleEnd;
+  return short > 0 && short < SAME_MOMENT_SECONDS ? b.waitStart : b.saleEnd;
+}
+
 export interface Cell {
   te: number;
   h: number;
@@ -41,7 +56,7 @@ export function packTable(header: Record<string, unknown> & { from: number; to: 
       const at = (((c.te - header.from) * WEEK_HOURS + c.h) * slots + i) * fields;
       body[at] = b.sales + (b.tier13 ? 8 : 0) + (b.humilityFirst ? 16 : 0) + (b.buyNow ? 32 : 0);
       body[at + 1] = b.waitStart;
-      body[at + 2] = b.saleEnd;
+      body[at + 2] = packedSaleEnd(b);
       body[at + 3] = b.peakELR;
       for (let e = 0; e < EGG_ORDER.length; e++) body[at + 4 + e] = b.delivered[e];
       if (growth) {
@@ -53,7 +68,8 @@ export function packTable(header: Record<string, unknown> & { from: number; to: 
   return bytes;
 }
 
-/** A packed file's header and every cell in it, as `packTable` was given them (empty slots dropped). */
+/** A packed file's header and every cell in it, as `packTable` was given them (empty slots dropped, and
+ *  `saleEnd` as `packedSaleEnd` has it). */
 export function unpackTable(bytes: Uint8Array): { header: Record<string, unknown> & { from: number; to: number; slots: number }; cells: Cell[] } {
   if (bytes.byteLength < 4) throw new Error('that file is not a precomputed table');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -97,10 +113,14 @@ export function unpackTable(bytes: Uint8Array): { header: Record<string, unknown
   return { header, cells };
 }
 
-/** The packed file read back the way their `readTable` reads it: every cell must come back exact. */
+/** The packed file read back the way their `readTable` reads it: every cell must come back exact,
+ *  but for `packedSaleEnd`. */
 export function checkPacked(bytes: Uint8Array, cells: Cell[]): void {
   const back = new Map(unpackTable(bytes).cells.map(c => [c.te * WEEK_HOURS + c.h, c.builds]));
   for (const c of cells)
-    if (JSON.stringify(back.get(c.te * WEEK_HOURS + c.h)) !== JSON.stringify(c.builds))
+    if (
+      JSON.stringify(back.get(c.te * WEEK_HOURS + c.h)) !==
+      JSON.stringify(c.builds.map(b => ({ ...b, saleEnd: packedSaleEnd(b) })))
+    )
       throw new Error(`cell TE ${c.te} hour ${c.h} did not read back`);
 }

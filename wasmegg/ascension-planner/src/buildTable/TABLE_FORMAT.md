@@ -104,6 +104,13 @@ empty lay `peakELR · t² / (2 · fillSeconds)` eggs up to `fillSeconds`, then `
 (`src/lib/habRamp.ts`). A reader that takes 9 numbers per build must refuse these files; checking the body's
 length, as ours always has, does that.
 
+## `saleEnd` against `waitStart`
+
+Every build ends at its last purchase, so `saleEnd` and `waitStart` are usually the same moment. The writer packs
+`saleEnd` as `waitStart` when it's under 0.01 s short of it (rounding): the table store refuses a table whose first
+build has `saleEnd` before `waitStart`. No duration changes. Tables built from `1bc31a27` up to this change can have
+either one larger.
+
 ## Reference implementations
 
 - Writer: `packTable` in `src/buildTable/pack.ts` (`body[at] = sales + 8·tier13 + 16·humilityFirst + 32·buyNow`).

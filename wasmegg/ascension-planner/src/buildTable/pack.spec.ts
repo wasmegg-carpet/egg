@@ -54,3 +54,22 @@ describe('unpackTable', () => {
     expect(() => unpackTable(new TextEncoder().encode('<html>not a table</html>'))).toThrow(/not a precomputed table/);
   });
 });
+
+describe('packed saleEnd', () => {
+  const packed = (waitStart: number, saleEnd: number) => {
+    const cells: Cell[] = [{ te: 120, h: 0, builds: [{ ...build(1), waitStart, saleEnd }] }];
+    const bytes = packTable({ version: 1, from: 120, to: 120 }, cells);
+    expect(() => checkPacked(bytes, cells)).not.toThrow();
+    return unpackTable(bytes).cells[0].builds[0].saleEnd;
+  };
+
+  it('is waitStart when only rounding short of it', () => {
+    // The first build of a real table the store refused.
+    expect(packed(462914.10149833834, 462914.10147976875)).toBe(462914.10149833834);
+  });
+
+  it('is left alone when later, or really earlier', () => {
+    expect(packed(1000, 2000)).toBe(2000);
+    expect(packed(2000, 1000)).toBe(1000);
+  });
+});
