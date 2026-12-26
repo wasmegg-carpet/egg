@@ -30436,5 +30436,23 @@
     "startTimestamp": 1798218000,
     "type": "drone-boost",
     "ultra": true
+  },
+  {
+    "endTimestamp": 1798390800,
+    "id": "event-12-26",
+    "message": "DOUBLE PRESTIGE!!",
+    "multiplier": 2,
+    "startTimestamp": 1798304400,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798477200,
+    "id": "event-12-26-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1798304400,
+    "type": "piggy-boost",
+    "ultra": false
   }
 ]
