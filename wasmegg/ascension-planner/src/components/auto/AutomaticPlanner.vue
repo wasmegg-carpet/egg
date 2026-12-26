@@ -268,6 +268,7 @@
             @override-loadout="(inputs: AutoLoadoutInputs | null) => requestLoadoutOverride(idx, inputs)"
             :shift-saving-badges="result.shiftSavingBadges"
             :checking-alternatives="computingAlternativesFor === idx"
+            :timing-risk="timingRiskFor(idx, result.variantKey)"
           />
         </template>
       </div>
@@ -461,6 +462,7 @@ const {
   validationErrorMessage,
   copySuccess,
   bestResults,
+  timingRiskFor,
   generate,
   regeneratePlan,
   copySummary,

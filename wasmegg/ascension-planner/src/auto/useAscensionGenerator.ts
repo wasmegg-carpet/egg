@@ -42,6 +42,7 @@ import {
   type RouteInputs,
 } from '@/auto/alternatives';
 import { layingBehindSeconds } from '@/auto/deadline';
+import type { TimingRiskInput } from '@/auto/timingRisk';
 import { variantLabel } from '@/lib/charts/variantComparisonData';
 
 
@@ -292,6 +293,47 @@ export function useAscensionGenerator() {
       };
     });
   });
+
+  /**
+   * What "Analyze timing risk" reruns for ascension `idx`'s build `key`, or why it can't. The input is
+   * built on demand (plain JSON, for the worker), as copying a whole farm state isn't free.
+   */
+  const timingRiskFor = (idx: number, key: VariantKey | undefined): { input: (() => TimingRiskInput) | null; reason?: string } => {
+    const item = toRaw(ascensionChain.value[idx]);
+    const route = item && alternativeInputs.get(item)?.route;
+    const variant = key && item?.variants[key];
+    if (key === 'continue') return { input: null, reason: "Timing risk isn't available when continuing an ascension" };
+    // The sale count and Tier 13 choice: in the key itself, or for a shift-saving route in the build it rode.
+    const build = /^([123])-sale(-tier13)?$/.exec(
+      (isAlternativeKey(key) ? (variant as AlternativeResult | undefined)?.variantKey : key) ?? ''
+    );
+    if (!route || !variant || !build || !route.context.loadoutInputs) {
+      return { input: null, reason: 'Update the plan to analyze its timing risk' };
+    }
+    const shiftSaving = isAlternativeKey(key)
+      ? alternativeOptions(key, route.context, initialStateStore.proPermit) ?? undefined
+      : undefined;
+    return {
+      input: () =>
+        JSON.parse(
+          JSON.stringify({
+            startState: route.startState,
+            // The loadout inputs replace the backup's inventory, so the backup stays behind.
+            context: { ...route.context, rawBackup: undefined, shiftSaving },
+            startTime: route.startTime,
+            targetTE: route.targetTE,
+            targetEndTime: route.targetEndTime,
+            saleCount: Number(build[1]),
+            tier13: !!build[2],
+            plan: {
+              maxELR: variant.summary.maxELR,
+              endTime: variant.summary.endTime,
+              endTE: variant.summary.endTE,
+            },
+          } satisfies TimingRiskInput)
+        ),
+    };
+  };
 
   // --- Shift-saving alternatives (auto/alternatives.ts) ------------------------------------------
   // Simulated after Generate, in the background: each route costs about as much as the ascension
@@ -933,6 +975,7 @@ export function useAscensionGenerator() {
     validationErrorMessage,
     copySuccess,
     bestResults,
+    timingRiskFor,
     computingAlternativesFor,
     generate,
     regeneratePlan,

@@ -362,6 +362,14 @@
         </div>
       </div>
 
+      <TimingRiskPanel
+        :actions="actions"
+        :start-time="summary.startTime"
+        :is-buy-now="activeVariantKey.startsWith('buy-now')"
+        :input="timingRisk?.input ?? null"
+        :unavailable-reason="timingRisk?.reason"
+      />
+
       <!-- Warnings -->
       <div v-if="warnings.length > 0" class="mb-3 space-y-1">
         <div v-for="warning in warnings" :key="warning" 
@@ -521,6 +529,8 @@ import type { VariantKey, VariantResult } from '@/stores/autoPlanner';
 import { ALTERNATIVE_LABELS, isAlternativeKey, type AlternativeKey } from '@/auto/alternativeKeys';
 import type { ShiftSavingBadge } from '@/auto/useAscensionGenerator';
 import ShiftSummary from './ShiftSummary.vue';
+import TimingRiskPanel from './TimingRiskPanel.vue';
+import type { TimingRiskInput } from '@/auto/timingRisk';
 import AutoLoadoutEditor from './AutoLoadoutEditor.vue';
 import { useInitialStateStore } from '@/stores/initialState';
 import { continueLabel } from '@/auto/buildStep';
@@ -539,6 +549,8 @@ const initialStateStore = useInitialStateStore();
 const props = defineProps<{
   /** Shift-saving routes for this ascension (useAscensionGenerator `bestResults`). */
   shiftSavingBadges?: ShiftSavingBadge[];
+  /** What "Analyze timing risk" reruns, or why it can't (useAscensionGenerator `timingRiskFor`). */
+  timingRisk?: { input: (() => TimingRiskInput) | null; reason?: string };
   /** True while this ascension's shift-saving routes are being simulated. */
   checkingAlternatives?: boolean;
   summary: AscensionSummary & {

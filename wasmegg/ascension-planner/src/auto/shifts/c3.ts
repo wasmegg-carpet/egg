@@ -45,6 +45,12 @@ export interface C3Params {
    * purchase). Otherwise the sale buys the rest as usual. Default false.
    */
   buyNow?: boolean;
+  /**
+   * Pick C3 up part-way (auto/timingRisk.ts): `startState` is already on Curiosity, so the shift and the
+   * opening steps (1a, 1b) are skipped. The opening sweep is judged on an empty bank; on a bank saved up
+   * over a sale it would spend it all at full price. Default false.
+   */
+  resume?: boolean;
 }
 
 /** True when no common research raises the delivery rate any further (the build's full rate). */
@@ -381,17 +387,19 @@ export function runC3(
   };
 
   // 0. Hold for the schedule before the shift (helpers/availability.ts).
-  {
+  if (!params.resume) {
     const held = holdBuildPhase(currentState, actions, elapsedSeconds, context, 'shift', 'all', getAbsTime());
     currentState = held.currentState;
     elapsedSeconds = held.elapsedSeconds;
   }
 
   // 1. Shift to Curiosity
-  const shifted = applyShiftAction(currentState, context, 'curiosity');
-  currentState = shifted.state;
-  actions.push(shifted.action);
-  if (shifted.saleToggleAction) actions.push(shifted.saleToggleAction);
+  if (!params.resume) {
+    const shifted = applyShiftAction(currentState, context, 'curiosity');
+    currentState = shifted.state;
+    actions.push(shifted.action);
+    if (shifted.saleToggleAction) actions.push(shifted.saleToggleAction);
+  }
   // Where the research starts: what `context.researchInstructions` replays from.
   const researchStart: ResearchStart = { state: currentState, elapsedSeconds, actionsLength: actions.length };
   // The shift ends right after its last purchase: a wait after it (for a sale that has nothing
@@ -413,20 +421,22 @@ export function runC3(
   // this exists and why it's placed here, before step 2's Tier-13 attempt. Capped at the shift's
   // own overall deadline like everything else here, though in practice a 10-second-threshold sweep
   // finishes buying (or running out of candidates) far short of that.
-  runStep(
-    runSmartBuyForSeconds(
-      currentState,
-      context,
-      OPENING_SMART_BUY_THRESHOLD_SECONDS,
-      Math.max(0, buildPhaseEnd - getAbsTime())
-    )
-  );
+  if (!params.resume) {
+    runStep(
+      runSmartBuyForSeconds(
+        currentState,
+        context,
+        OPENING_SMART_BUY_THRESHOLD_SECONDS,
+        Math.max(0, buildPhaseEnd - getAbsTime())
+      )
+    );
+  }
 
   // 1b. Unlock Tier 12 if C1/C2 didn't — see this function's own top-level doc comment (step 1b).
   // Checkpointed so a chain that runs out of runway partway is discarded in full rather than
   // leaving a pile of unlock-motivated purchases with no unlock to show for them (mirrors C2's own
   // Graviton Coupling checkpoint/rollback).
-  if (!isTierUnlocked(currentState.researchLevels, TIER_12)) {
+  if (!params.resume && !isTierUnlocked(currentState.researchLevels, TIER_12)) {
     const checkpointState = currentState;
     const checkpointElapsedSeconds = elapsedSeconds;
     const checkpointActionsLength = actions.length;
