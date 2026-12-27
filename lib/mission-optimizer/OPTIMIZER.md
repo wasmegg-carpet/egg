@@ -1,6 +1,7 @@
 # The Path of Virtue mission optimizer
 
-Given a set of budgets and game state (player's ships, a fuel budget, a per-slot time horizon, etc.), the optimizer
+Given a set of budgets and game state (player's ships, a fuel budget, a per-slot time horizon, an optional total
+gem budget for every launch in the plan, etc.), the optimizer
 picks integer counts of each launch option so as to maximize the chance of ending
 up with a legendary of **every** artifact the player selected.
 
@@ -13,7 +14,8 @@ score(T) = Q_T \cdot crafts_T + \lambda_T
 $$
 
 $crafts_T$ is how many copies of `T` the player's inventory merged with the dropped
-items from the optimizer's selected missions supports crafting, $\lambda_T$ is `T`'s
+items from the optimizer's selected missions supports crafting (always 0 for a leaf
+target: it has no recipe, so its figure is drop-only), $\lambda_T$ is `T`'s
 expected direct legendary drop count, and $Q_T = -\log(1 - p_{CraftLegendary_T})$ is
 what one craft is worth. The search maximizes
 
@@ -59,9 +61,14 @@ plan's drop rates. If you change anything about the tangent grid, this is the
 property to preserve: an over-estimate reorders candidates slightly, whereas
 letting the approximation leak into a reported figure would make the tool lie.
 
+With more than one target, a few refinement rounds then add a tangent at the
+incumbent wherever the envelope overstates it by enough to matter, and keep the best
+judged plan (`SPEC.md` section 5).
+
 ## Search structure
 
-`optimizeFull` states the whole problem as one MILP and hands it to HiGHS. The model,
+`optimizeFull` states the whole problem as one MILP and hands it to HiGHS. A solve
+HiGHS fails twice is an error to the caller, never an empty plan. The model,
 the outer approximation and HiGHS's own numeric traps are in
 `lib/mission-optimizer/solver/SPEC.md`; the judge's simplex has a separate set, in the header of
 `lib/mission-optimizer/solver/simplex.ts`. What follows is only what a reader of this file needs.
@@ -85,6 +92,12 @@ budget re-approximates the objective rather than merely enlarging the feasible
 set. How much of the observed violation each mechanism accounts for is open, and
 the A1/A2 monotonicity invariants are not theorems even at proven optimality until
 it is settled.
+
+**Menu inputs.** A NaN `maximumCost` is rejected with a `RangeError` (it would compare
+false against every price and empty the menu); `Infinity` remains the legal "whole
+menu". An option whose `actualTime` is NaN because the launch period was NaN keeps its
+raw duration: a NaN period imposes no floor. An option with no finite raw duration is
+still dropped, and a target with no recorded drops makes no option at all.
 
 ## The worker boundary
 
@@ -112,7 +125,9 @@ fields on the way out and rebuilt on the way in.
 the newest one's result is delivered — with auto-compute on, a burst of input
 changes queues several solves and every result but the last describes settings
 the user has already moved past. A superseded or torn-down request resolves with
-`null`, which callers read as "no result is coming, leave state alone".
+`null`, which callers read as "no result is coming, leave state alone". A request
+whose `postMessage` throws (for example a `DataCloneError`) is removed from the
+pending map and rejects with that error, since no reply can ever settle it.
 
 The request carries the problem and nothing else; the search budget is fixed at
 compile time in `DEFAULT_TUNING`, as a node count rather than a wall clock, so the
@@ -124,7 +139,9 @@ A target's `legendaryCraftProbability` depends on how many times the player has
 already crafted it. With a save loaded each target uses **its own** crafted count;
 a manual override applies to **every** target. `buildRecipeDag` implements this by
 treating an undefined `previousCraftsOverride` as "read per-target". The override
-feeds `legendaryCraftProbability` only — pricing always reads the real counts.
+feeds `legendaryCraftProbability` only — pricing always reads the real counts. A tier
+with no legendary effect (a T1, or a tier a legacy link can still name) gets a
+`legendaryCraftProbability` of 0 instead of throwing.
 
 `computeOwnedStock` counts the player's stock across all rarities, because each
 can be demoted to common. This is "how many copies you can feed a recipe",
@@ -179,6 +196,15 @@ per-node `goldenEggCost` in a craft-chain tree prices that same pooled quantity
 and takes the target's demand-weighted share. Under a linear price, the two orders
 agree, so the split decides which target carries a shared node's bill, not how
 large it is.
+
+## Gem budget
+
+`OptimizeArgs.gemBudget` is the plan's **total** gem budget: every launch together costs
+at most that many gems. It reaches the MILP's `gem` row and the judge
+(`solver/SPEC.md` section 19). There is no separate per-ship ceiling in either app: a
+ship dearer than the whole budget cannot be launched even once, so the total already
+excludes it. "Unlimited" sends no budget. `maximumCost` stays in `OptimizeArgs` as a menu
+filter for other callers.
 
 ## Sleep
 

@@ -67,6 +67,13 @@ export interface PlanProblem {
   readonly ownedStock: ReadonlyMap<string, number>;
   // Optional cap on the plan's craft cost in golden eggs; absent means unconstrained.
   readonly craftBudget?: CraftBudget;
+  // Optional cap on the TOTAL gem cost of every launch in the plan: the sum over options of
+  // `allocation[i] * options[i].cost` may not exceed it, a doubled launch costing what its 1x twin does. Absent
+  // means no total cap, which is what every caller predating it gets. It is a budget like the others above, so a
+  // NaN or negative value normalizes to 0 (only free launches), and so does `Infinity`: "unlimited" is spelled by
+  // leaving it out. A per-ship price ceiling is a different thing and stays a filter on the menu, upstream.
+  // With a cap present, an option whose `cost` is not a finite non-negative number is dropped.
+  readonly gemBudget?: number;
 }
 
 export const DAY_SECONDS = 86400;
@@ -121,6 +128,7 @@ export function normalizeProblem(problem: PlanProblem): NormalizedProblem {
     fuelCapacity: capacityOf(problem.fuelCapacity),
     fuelAxes: axes.length > 0 ? axes.map(ax => ({ egg: ax.egg, capacity: capacityOf(ax.capacity) })) : [EMPTY_TANK],
     timeCapacityPerSlot: capacityOf(problem.timeCapacityPerSlot),
+    ...(problem.gemBudget === undefined ? {} : { gemBudget: capacityOf(problem.gemBudget) }),
     // Left absent when absent, so a problem without a sleep window normalizes to exactly what it did before.
     ...(problem.nightsPerSlot === undefined ? {} : { nightsPerSlot: wholeCapacityOf(problem.nightsPerSlot) }),
     ...(problem.sleep === undefined ? {} : { sleep: sleepWindowOf(problem.sleep) }),
@@ -276,6 +284,9 @@ export type MilpStatus =
 
 export interface MilpSolution {
   status: MilpStatus;
+  // Why the backend failed, when it threw rather than answered; only ever with `status: 'unknown'`. A solve that
+  // stopped on a limit with nothing to show leaves it absent.
+  failure?: string;
   // Only meaningful when `status` is 'optimal' or 'feasible'.
   objective: number;
   columnValues: Float64Array;

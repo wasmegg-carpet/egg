@@ -82,6 +82,8 @@ export function enumerateLaunchOptions(
     }
 
     for (const target of applicableTargets) {
+      // A target with no drops recorded has no rates to speak of: every figure below would be 0 / 0.
+      if (!(target.totalDrops > 0)) continue;
       const minTotalLaunches = target.totalDrops / maxMissionCapacity;
 
       // missionDataNotEnough is too conservative here: it divides by the base
