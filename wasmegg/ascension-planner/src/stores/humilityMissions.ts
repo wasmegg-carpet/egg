@@ -1,49 +1,24 @@
-// Keeps the loaded file for this tab and applies validated visit replacements.
+// Stages the mission optimizer's answer for a Humility visit into the plan.
 
 import { ei } from 'lib';
 
 import { defineStore } from 'pinia';
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 
-import {
-  fuelDrift,
-  parseHumilityMissions,
-  resolveLaunches,
-  type FuelDrift,
-  type HumilityMissionsFile,
-  type HumilityMissionsVisit,
-} from '@/lib/humilityMissions';
+import { fuelDrift, resolveLaunches, type FuelDrift, type HumilityMissionsVisit } from '@/lib/humilityMissions';
 import { fuelForLaunches } from 'lib/planners/rockets/launches';
-import { humilitySourceTag, stageHumilityVisit, type StageOptions } from '@/lib/humilityMissionsStage';
+import { stageHumilityVisit, type StageOptions } from '@/lib/humilityMissionsStage';
 import { createBaseEngineState, getSimulationContext } from 'lib/planners/engine/adapter';
 import { useActionsStore } from './actions';
 import { useInitialStateStore } from './initialState';
 import { computeSnapshot } from 'lib/planners/engine/compute';
 
 export const useHumilityMissionsStore = defineStore('humilityMissions', () => {
-  const file = ref<HumilityMissionsFile | null>(null);
+  // Where this planner's fuel table disagrees with the optimizer's on the visit staged last.
   const drift = ref<FuelDrift[]>([]);
 
-  function load(json: unknown) {
-    file.value = parseHumilityMissions(json);
-    drift.value = [];
-  }
-
   function clear() {
-    file.value = null;
     drift.value = [];
-  }
-
-  const stagedTags = computed(() => {
-    const tags = new Set<string>();
-    for (const action of useActionsStore().actions) {
-      if (action.sourceTag) tags.add(action.sourceTag);
-    }
-    return tags;
-  });
-
-  function isStaged(visit: HumilityMissionsVisit): boolean {
-    return stagedTags.value.has(humilitySourceTag(visit.visitId));
   }
 
   async function stage(visit: HumilityMissionsVisit, options: StageOptions = {}) {
@@ -71,5 +46,5 @@ export const useHumilityMissionsStore = defineStore('humilityMissions', () => {
     drift.value = fuelDrift(visit, fuelForLaunches(resolveLaunches(visit)));
   }
 
-  return { file, drift, load, clear, isStaged, stage };
+  return { drift, clear, stage };
 });

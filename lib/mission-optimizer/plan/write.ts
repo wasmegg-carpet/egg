@@ -1,7 +1,7 @@
-// Project solved visits into the humility missions file. OptimizerSolution contains Maps
-// that JSON.stringify would lose; export only the fields the planner needs.
+// Project a solved visit into what the ascension planner stages: whole launches by enum name, the fuel and
+// gems they take and how long they keep the slots.
 
-import { ei, getArtifactTierPropsFromId } from '../../index';
+import { ei } from '../../index';
 
 import { launchTotals } from '../optimizer-views';
 import type { OptimizerSolution } from '../types';
@@ -9,11 +9,7 @@ import type { OptimizerSolution } from '../types';
 import type { HumilityVisit } from './read';
 import {
   durationEnumName,
-  HUMILITY_MISSIONS_SCHEMA,
-  HUMILITY_MISSIONS_SCHEMA_VERSION,
-  type HumilityMissionsFile,
   type HumilityMissionsLaunch,
-  type HumilityMissionsTarget,
   type HumilityMissionsVisit,
   NON_HUMILITY_EGG_IDS,
   spaceshipEnumName,
@@ -23,11 +19,11 @@ import {
 const EGG_NAME_BY_ID = new Map<ei.Egg, VirtueEgg>(NON_HUMILITY_EGG_IDS.map(([name, id]) => [id, name]));
 
 // One row per mission, target and capacity, totalled across daytime and overnight launches: the ascension planner
-// flies them alike, so the file carries no overnight split and no night counts. A doubled launch keeps its own
+// flies them alike, so there is no overnight split and no night counts. A doubled launch keeps its own
 // row, marked, because it brings home twice as much.
 function launchesOf(solution: OptimizerSolution): { launches: HumilityMissionsLaunch[]; gemCost: number } {
-  // The file's own order, as it always was (ship, duration, target, 1x before doubled), not the card's doubled-first
-  // one: the importer stages launches in file order, and a plan card's sort is not the file's to change.
+  // Its own order (ship, duration, target, 1x before doubled), not the card's doubled-first one: launches are staged
+  // in this order, and a plan card's sort is not the plan's to change.
   const lines = launchTotals(solution, { byOvernight: false }).sort(
     (a, b) =>
       a.ship.shipType - b.ship.shipType ||
@@ -40,7 +36,7 @@ function launchesOf(solution: OptimizerSolution): { launches: HumilityMissionsLa
     duration: durationEnumName(line.ship.durationType),
     targetAfxId: line.targetAfxId,
     count: line.numShipsLaunched,
-    // Absent rather than false on a 1x launch, so a plan without an event writes no marker at all.
+    // Absent rather than false on a 1x launch, so a plan without an event carries no marker at all.
     ...(line.doubled && { doubled: true as const }),
   }));
   const gemCost = lines.reduce((total, line) => total + line.ship.virtueGemCost * line.numShipsLaunched, 0);
@@ -63,69 +59,15 @@ function fuelRequiredOf(solution: OptimizerSolution): Partial<Record<VirtueEgg, 
   return fuel;
 }
 
-function targetsOf(solution: OptimizerSolution): HumilityMissionsTarget[] {
-  return solution.perTarget.map(target => ({
-    nodeId: target.nodeId,
-    targetAfxId: getArtifactTierPropsFromId(target.nodeId).afx_id,
-    probability: target.bestProbability,
-    expectedCrafts: target.expectedCrafts,
-  }));
-}
-
-export function projectSolvedVisit(args: {
-  visit: HumilityVisit;
-  solution: OptimizerSolution;
-  effort: string;
-  gemBudget: number;
-}): HumilityMissionsVisit {
-  const { visit, solution, effort, gemBudget } = args;
+export function projectSolvedVisit(args: { visit: HumilityVisit; solution: OptimizerSolution }): HumilityMissionsVisit {
+  const { visit, solution } = args;
   const { launches, gemCost } = launchesOf(solution);
   return {
     visitId: visit.visitId,
-    visitIndex: visit.visitIndex,
     label: visit.label,
-    targets: targetsOf(solution),
-    jointProbability: solution.jointProbability,
     launches,
     makespanSeconds: solution.timeUnitsUsed,
-    rawMakespanSeconds: solution.runningTimeSeconds,
     fuelRequired: fuelRequiredOf(solution),
     gemCost,
-    gemBudget,
-    effort,
-    ...(solution.sleepSeconds !== undefined && { sleepSeconds: solution.sleepSeconds }),
-    ...(solution.wakeOffsetSeconds !== undefined && { wakeOffsetSeconds: solution.wakeOffsetSeconds }),
-    ...(solution.eventWindowSeconds !== undefined && { eventWindowSeconds: solution.eventWindowSeconds }),
-    ...(solution.fuelingRate !== undefined && { fuelingRate: solution.fuelingRate }),
-  };
-}
-
-const HUMILITY_MISSIONS_FILENAME_MAX_LABEL_LENGTH = 80;
-
-export function humilityMissionsFilename(planLabel: string): string {
-  const clean = (s: string) =>
-    s
-      .replace(/([_-])[_-]+/g, '$1')
-      .replace(/^[._-]+/, '')
-      .replace(/[._-]+$/, '');
-  let label = clean(
-    planLabel
-      .trim()
-      .replace(/\s+/g, '_')
-      .replace(/(?<![\p{L}\p{M}\p{N}])\p{M}+/gu, '')
-      .replace(/[^\p{L}\p{M}\p{N}._-]/gu, '')
-  );
-  label = clean(Array.from(label).slice(0, HUMILITY_MISSIONS_FILENAME_MAX_LABEL_LENGTH).join(''));
-  return label === '' ? 'humility-missions.json' : `humility-missions-${label}.json`;
-}
-
-export function buildHumilityMissionsFile(planLabel: string, visits: HumilityMissionsVisit[]): HumilityMissionsFile {
-  return {
-    schema: HUMILITY_MISSIONS_SCHEMA,
-    schemaVersion: HUMILITY_MISSIONS_SCHEMA_VERSION,
-    source: 'artifact-explorer',
-    generatedAt: Date.now(),
-    planLabel,
-    visits: [...visits].sort((a, b) => a.visitIndex - b.visitIndex),
   };
 }

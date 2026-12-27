@@ -15,7 +15,6 @@ describe('SOL-16: NaN launch period', () => {
       desiredArtifactNodeIds: ['puzzle-cube-4'],
       fuelCapacity: 2e9,
       timeCapacityPerSlot: 3 * 86400,
-      maximumCost: undefined,
       ownedStock: new Map(),
     });
     return { options, sol };
@@ -26,7 +25,7 @@ describe('SOL-16: NaN launch period', () => {
     expect(sol.choiceHistory.length).toBeGreaterThan(0);
   }, 120000);
   it('NaN period does not turn a valid menu into an empty plan', async () => {
-    const { options, sol } = await run(NaN);
+    const { sol } = await run(NaN);
     expect(sol.choiceHistory.length).toBeGreaterThan(0);
   }, 120000);
 });

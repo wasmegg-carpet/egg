@@ -77,7 +77,6 @@ describe('SOL-26: totalDrops = 0 under showNodata', () => {
       desiredArtifactNodeIds: ['lunar-totem-2'],
       fuelCapacity: 1e12,
       timeCapacityPerSlot: 1e6,
-      maximumCost: undefined,
       ownedStock: new Map(),
     });
     const [fin] = finalizeSolutions([sol], dag as any);

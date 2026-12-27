@@ -47,7 +47,6 @@ describe('ten- and forty-second ships over three days', () => {
         desiredArtifactNodeIds: ['A'],
         fuelCapacity: 1e9,
         timeCapacityPerSlot: 3 * 86400,
-        maximumCost: undefined,
         ownedStock: new Map(),
         ...extra,
       });

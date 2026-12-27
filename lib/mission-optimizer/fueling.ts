@@ -4,7 +4,14 @@
 // launch takes that times its share of the tank. Kept free of the loot dataset, so a store or a light module can
 // import it. See `solver/SPEC.md` section 18.
 
-import { fuelTankOutputsPerMinute } from '../missions';
+import { fuelTankOutputsPerMinute, fuelTankSizes } from '../missions';
+
+// A tank level read from a save or from storage can be fractional or outside the game's table, which has no size for
+// it: held to the nearest level below that it does have.
+export function clampTankLevel(level: number): number {
+  if (!Number.isFinite(level)) return 0;
+  return Math.min(fuelTankSizes.length - 1, Math.max(0, Math.floor(level)));
+}
 
 // Eggs a second the pad moves at tank level `tankLevel`: the player's tank level, not the fuel budget the plan is held
 // to, which can be what is stored in the tank. Undefined for a level the game does not have, which the optimizer reads

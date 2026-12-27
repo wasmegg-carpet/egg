@@ -94,7 +94,7 @@ export function registerPlannerStrategies(registerStrategy: typeof import('lib/p
   });
 }
 
-/** Solved humility visits go with the plan they were solved for, so a new plan starts without them. */
+/** The fuel drift reported on staging is about the plan the visit was staged into, so a new plan starts without it. */
 export function onPlanImported(): void {
   useHumilityMissionsStore().clear();
 }

@@ -430,7 +430,6 @@ describe('the timeline of a solved plan', () => {
           fuelCapacity: 1000,
           timeCapacityPerSlot: horizon,
           ownedStock: new Map(),
-          maximumCost: undefined,
           ...extra,
         }),
       ],
@@ -491,7 +490,6 @@ describe('the timeline of a solved plan', () => {
           timeCapacityPerSlot: 10 * DAY,
           sleepSeconds: 8 * H,
           ownedStock: new Map(),
-          maximumCost: undefined,
         }),
       ],
       dag()
@@ -528,7 +526,6 @@ describe('the timeline of a solved plan', () => {
           timeCapacityPerSlot: 10 * DAY,
           sleepSeconds: sleep,
           ownedStock: new Map(),
-          maximumCost: undefined,
         }),
       ],
       dag()

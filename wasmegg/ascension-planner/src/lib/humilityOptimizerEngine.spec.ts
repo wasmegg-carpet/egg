@@ -15,7 +15,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Inventory, newShipsConfig } from 'lib';
 import { MAX_DOUBLE_CAPACITY_SECONDS } from 'lib/mission-optimizer/capacity';
 import type { PlayerData } from 'lib/mission-optimizer/player-data';
-import { sliceHumilityVisits } from 'lib/mission-optimizer/plan/read';
+import { gemBudgetFor, sliceHumilityVisits } from 'lib/mission-optimizer/plan/read';
 import type { PlanSave } from 'lib/mission-optimizer/plan/schema';
 
 import { newVisitSettings, type OptimizerVisitSettings } from './humilityOptimizer';
@@ -70,6 +70,18 @@ describe('the request the panel sends', () => {
   it('asks no sleep while it is switched off, whatever hours it keeps', () => {
     const { input } = buildRequest(visit, asked({ sleepEnabled: false, sleepHours: 8 }), player)!;
     expect('sleepSeconds' in input).toBe(false);
+  });
+
+  it('caps what all the ships cost together at what the visit earns, unless told not to', () => {
+    const earned = gemBudgetFor(visit, 3 * 86400);
+    const limited = buildRequest(visit, asked({}), player)!;
+    expect(limited.input.gemBudget).toBe(earned);
+    expect(limited.gemBudget).toBe(earned);
+    // The budget the panel holds an answer to, when it is not exactly today's earnings.
+    expect(buildRequest(visit, asked({}), player, 5e30)!.input.gemBudget).toBe(5e30);
+    const unlimited = buildRequest(visit, asked({ gemLimit: 'unlimited' }), player)!;
+    expect(unlimited.input.gemBudget).toBeUndefined();
+    expect(unlimited.gemBudget).toBe(earned);
   });
 
   it('poses no question while the event is on with no time left typed', () => {

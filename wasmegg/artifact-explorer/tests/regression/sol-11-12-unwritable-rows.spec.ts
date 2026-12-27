@@ -19,7 +19,6 @@ describe('SOL-11/12 Rows.end throws outside any guard', () => {
         desiredArtifactNodeIds: ['A', 'B'],
         fuelCapacity: 1e21,
         timeCapacityPerSlot: 1000,
-        maximumCost: undefined,
         ownedStock: new Map(),
       })
     ).resolves.toBeDefined();
@@ -35,7 +34,6 @@ describe('SOL-11/12 Rows.end throws outside any guard', () => {
         desiredArtifactNodeIds: ['A'],
         fuelCapacity: 1000,
         timeCapacityPerSlot: 1000,
-        maximumCost: undefined,
         ownedStock: new Map(),
         craftBudget: { capacity: 1e20, unitPrices: new Map([['A', 1e15]]) },
       })
@@ -52,7 +50,6 @@ describe('SOL-11/12 Rows.end throws outside any guard', () => {
         desiredArtifactNodeIds: ['A'],
         fuelCapacity: 1000,
         timeCapacityPerSlot: 1000,
-        maximumCost: undefined,
         ownedStock: new Map([['B', 1e16]]),
       })
     ).resolves.toBeDefined();
@@ -68,7 +65,6 @@ describe('SOL-11/12 Rows.end throws outside any guard', () => {
         desiredArtifactNodeIds: ['A'],
         fuelCapacity: 1000,
         timeCapacityPerSlot: 1000,
-        maximumCost: undefined,
         ownedStock: new Map([['B', 5]]),
       })
     ).resolves.toBeDefined();

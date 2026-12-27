@@ -11,6 +11,8 @@ import {
   type ShipsConfig,
 } from '../index';
 
+import { clampTankLevel } from './fueling';
+
 import Spaceship = ei.MissionInfo.Spaceship;
 import DurationType = ei.MissionInfo.DurationType;
 
@@ -28,11 +30,11 @@ export interface PlayerData {
   goldenEggs: number;
 }
 
-function computeShipLevelFromPoints(shipType: Spaceship, points: number): number {
+function computeShipLevelFromPoints(shipType: Spaceship, tenths: number): number {
   const thresholds = shipLevelLaunchPointThresholds(shipType);
   let level = 0;
   for (; level < thresholds.length; level++) {
-    if (points < thresholds[level]) return Math.max(0, level - 1);
+    if (tenths < Math.round(thresholds[level] * 10)) return Math.max(0, level - 1);
   }
   return thresholds.length - 1;
 }
@@ -66,8 +68,13 @@ export function readPlayerData(backup: ei.IBackup): PlayerData | null {
   if (!backup.game || !backup.artifactsDb) return null;
 
   const shipsConfig = newShipsConfig(backup.game);
+  // The save arrives through `toObject`, which drops unset fields, so an epic research entry stored without a level
+  // reaches `newShipsConfig` as `undefined`. Read it as protobuf's default of 0: left undefined it makes every
+  // capacity NaN, and the solver drops those yields without a word.
+  shipsConfig.epicResearchFTLLevel ??= 0;
+  shipsConfig.epicResearchZerogLevel ??= 0;
 
-  const launchPoints: Partial<Record<Spaceship, number>> = {};
+  const launchPointTenths: Partial<Record<Spaceship, number>> = {};
   const hasLaunched: Partial<Record<Spaceship, boolean>> = {};
 
   const missions = (backup.artifactsDb.missionArchive ?? [])
@@ -76,15 +83,16 @@ export function readPlayerData(backup: ei.IBackup): PlayerData | null {
 
   for (const mission of missions) {
     const ship = mission.ship!;
-    let pts = 1.0;
-    if (mission.durationType === DurationType.LONG) pts = 1.4;
-    else if (mission.durationType === DurationType.EPIC) pts = 1.8;
-    launchPoints[ship] = (launchPoints[ship] ?? 0) + pts;
+    // Tenths, so that 25 LONG missions are exactly 350 and not 34.99999999999999 against a threshold of 35.
+    let tenths = 10;
+    if (mission.durationType === DurationType.LONG) tenths = 14;
+    else if (mission.durationType === DurationType.EPIC) tenths = 18;
+    launchPointTenths[ship] = (launchPointTenths[ship] ?? 0) + tenths;
     hasLaunched[ship] = true;
   }
 
   for (const shipType of spaceshipList) {
-    shipsConfig.shipLevels[shipType] = computeShipLevelFromPoints(shipType, launchPoints[shipType] ?? 0);
+    shipsConfig.shipLevels[shipType] = computeShipLevelFromPoints(shipType, launchPointTenths[shipType] ?? 0);
     shipsConfig.shipVisibility[shipType] = shipType === Spaceship.CHICKEN_ONE ? true : (hasLaunched[shipType] ?? false);
   }
 
@@ -97,7 +105,7 @@ export function readPlayerData(backup: ei.IBackup): PlayerData | null {
     shipsConfig,
     inventory,
     totalCraftingXp: Math.floor(backup.artifacts?.craftingXp ?? 0),
-    tankLevel: backup.artifacts?.tankLevel ?? null,
+    tankLevel: backup.artifacts?.tankLevel == null ? null : clampTankLevel(backup.artifacts.tankLevel),
     tankFuels: readVirtueTankFuels(backup),
     goldenEggs: Math.max(0, (backup.game.goldenEggsEarned ?? 0) - (backup.game.goldenEggsSpent ?? 0)),
   };

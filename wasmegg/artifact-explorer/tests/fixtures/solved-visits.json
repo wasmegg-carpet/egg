@@ -1,0 +1,48 @@
+[
+  {
+    "visitId": "shift_a1b2c3d",
+    "label": "Humility #1",
+    "launches": [
+      {
+        "ship": "HENERPRISE",
+        "duration": "LONG",
+        "targetAfxId": 25,
+        "count": 4
+      },
+      {
+        "ship": "ATREGGIES",
+        "duration": "EPIC",
+        "targetAfxId": 25,
+        "count": 9
+      }
+    ],
+    "makespanSeconds": 950400,
+    "fuelRequired": {
+      "curiosity": 530000000000000,
+      "integrity": 0,
+      "resilience": 400000000000000,
+      "kindness": 735000000000000
+    },
+    "gemCost": 3.77224e39
+  },
+  {
+    "visitId": "shift_e5e5e5e",
+    "label": "Humility #2",
+    "launches": [
+      {
+        "ship": "VOYEGGER",
+        "duration": "EPIC",
+        "targetAfxId": 27,
+        "count": 2
+      }
+    ],
+    "makespanSeconds": 259200,
+    "fuelRequired": {
+      "curiosity": 50000000000000,
+      "integrity": 0,
+      "resilience": 0,
+      "kindness": 30000000000000
+    },
+    "gemCost": 7.8e31
+  }
+]

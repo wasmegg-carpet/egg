@@ -1,10 +1,9 @@
-// Preserve sourceTag through save/load paths so restaging replaces prior imports.
+// Preserve sourceTag through save/load paths so restaging replaces what was staged before.
 
 // The actions store reads localStorage as it is constructed, and the test environment is node.
 const noopStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
 (globalThis as { localStorage?: Storage }).localStorage ??= noopStorage as unknown as Storage;
 
-import { readFileSync } from 'node:fs';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -52,17 +51,13 @@ describe('the tag staged actions carry', () => {
 describe('switching plans', () => {
   beforeEach(() => setActivePinia(createPinia()));
 
-  it('unloads the file, which belongs to the plan it was exported from', async () => {
-    const fixture = new URL('../../../artifact-explorer/tests/fixtures/humility-missions.json', import.meta.url);
+  it('drops the fuel drift reported for the plan before', async () => {
     const store = useHumilityMissionsStore();
-    store.load(JSON.parse(readFileSync(fixture, 'utf8')));
     store.drift = [{ egg: 'curiosity', ours: 1, theirs: 2 }];
-    expect(store.file).not.toBeNull();
 
     // Every mode flow (library load, start from scratch, plan future, continue, reconcile) starts here.
     await resetAllStores();
 
-    expect(store.file).toBeNull();
     expect(store.drift).toEqual([]);
   });
 });

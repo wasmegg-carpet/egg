@@ -1790,8 +1790,8 @@ the horizon, that is a change to sections 7 to 17's block, for every plan.
 slot loads (`../optimizer-core.ts`, read off the calendar) show launches spaced
 by their fueling with no change of their own. A launch in the start chain past
 bedtime is sent while the player stays up, and `nightsFlown` counts that night
-for it as it does for a T+0 launch. `OptimizerSolution.fuelingRate` and the
-humility missions file carry the rate, absent without one. `layoutStats` is
+for it as it does for a T+0 launch. `OptimizerSolution.fuelingRate`
+carries the rate, absent without one. `layoutStats` is
 reported with the pad even without sleep, since the pad stage can trim, demote
 and promote; `plannedLogJoint` is what the MILP promised.
 
@@ -1831,9 +1831,7 @@ problems, which carry the rate it ignores.
 `PlanProblem.gemBudget` caps what **every launch of the plan costs, summed**: `Σ count ×
 cost ≤ gemBudget`. It is not a ceiling on any one ship's price. A ship dearer than the
 whole budget cannot be launched once, so the total already excludes it, and a player
-with the gems for one Atreggies is not handed a plan that launches nine. (The ceiling
-that used to stand in for it, `maximumCost` in `../optimizer-core.ts`, is a filter on
-the menu and stays one for a caller that wants it; neither app sends it.)
+with the gems for one Atreggies is not handed a plan that launches nine.
 
 It follows section 7's rule. Absent means no limit. NaN, a negative value and `Infinity`
 all normalize to 0, which permits only free launches; "unlimited" is spelled by leaving

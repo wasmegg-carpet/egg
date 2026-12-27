@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { optimizeFull } from 'lib/mission-optimizer/optimizer-core';
 import { loadHighs } from 'lib/mission-optimizer/solver/highs';
 import { DEFAULT_TUNING, solveWith } from 'lib/mission-optimizer/solver/solve';
@@ -21,7 +21,6 @@ describe('SOL-05 / SOL-20(a): leaf target with pCraft > 0', () => {
       desiredArtifactNodeIds: [LEAF],
       fuelCapacity: 1000,
       timeCapacityPerSlot: 10000,
-      maximumCost: undefined,
       ownedStock: new Map(),
     });
     const launches = sol.choiceHistory.reduce((s, c) => s + c.numShipsLaunched, 0);
@@ -40,7 +39,6 @@ describe('SOL-05 / SOL-20(a): leaf target with pCraft > 0', () => {
       desiredArtifactNodeIds: [LEAF],
       fuelCapacity: 1000,
       timeCapacityPerSlot: 10000,
-      maximumCost: undefined,
       ownedStock: new Map(),
     });
     const solve = await loadHighs();

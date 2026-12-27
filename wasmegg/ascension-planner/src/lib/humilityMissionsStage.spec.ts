@@ -39,14 +39,11 @@ function plan(eggs: VirtueEgg[] = ['curiosity', 'humility']): Action[] {
 function visit(ship = 'CHICKEN_ONE', count = 6): HumilityMissionsVisit {
   return {
     visitId: 'humility',
-    visitIndex: 0,
     label: 'H1',
-    jointProbability: 0.5,
     launches: [{ ship, count, duration: ship === 'ATREGGIES' ? 'EPIC' : 'SHORT', targetAfxId: 0 }],
     makespanSeconds: 172800,
     fuelRequired: {},
     gemCost: 0,
-    gemBudget: 1e60,
   };
 }
 
@@ -203,7 +200,7 @@ describe('staging a Humility visit', () => {
   it('splits fuel for a later visit around an earlier launch instead of overflowing it', () => {
     const tag = humilitySourceTag('h2');
     const first = stage(twoVisitPlan(), { ...visit('ATREGGIES', 2), visitId: 'h1' });
-    const second = stage(first, { ...visit('ATREGGIES', 3), visitId: 'h2', visitIndex: 1 });
+    const second = stage(first, { ...visit('ATREGGIES', 3), visitId: 'h2' });
     verifyFuelEggs(second);
     expect(second.filter(a => a.type === 'launch_missions')).toHaveLength(2);
     // The first visit holds 330T in the tank until its launch. The second visit's Resilience claims
@@ -219,6 +216,33 @@ describe('staging a Humility visit', () => {
     for (const egg of ['curiosity', 'kindness', 'resilience'] as VirtueEgg[]) expect(tank[egg]).toBe(required[egg]);
   });
 
+  it('stages in either order without the earlier visit spending what is stored for the later one', () => {
+    const later = { ...visit('ATREGGIES', 1), visitId: 'h2' };
+    const earlier = {
+      ...visit(),
+      visitId: 'h1',
+      launches: [{ ship: 'GALEGGTICA', count: 1, duration: 'SHORT', targetAfxId: 0 }],
+    };
+    const stagedLater = stage(twoVisitPlan(), later);
+    // Some of the later visit's fuel is in the tank before the earlier one arrives, where it is the earlier one's to
+    // walk past, not to burn.
+    const arrival = stagedLater.findIndex(a => a.id === 'h1');
+    expect(stagedLater.findIndex(a => a.sourceTag === humilitySourceTag('h2'))).toBeLessThan(arrival);
+    for (const both of [stage(stagedLater, earlier), stage(stage(twoVisitPlan(), earlier), later)]) {
+      verifyFuelEggs(both);
+      expect(both.filter(a => a.type === 'launch_missions')).toHaveLength(2);
+      for (const v of [earlier, later]) {
+        const launch = both.findIndex(
+          a => a.type === 'launch_missions' && a.sourceTag === humilitySourceTag(v.visitId)
+        );
+        const needed = fuelForLaunches(resolveLaunches(v));
+        const tank = both[launch - 1].endState.fuelTankAmounts;
+        for (const egg of ['curiosity', 'integrity', 'kindness', 'resilience'] as VirtueEgg[])
+          expect(tank[egg]).toBeGreaterThanOrEqual(needed[egg] * (1 - 1e-12));
+      }
+    }
+  });
+
   it('rejects the plan when the split still cannot fit, leaving the plan untouched', async () => {
     const actions = useActionsStore();
     const base = baseState();
@@ -232,7 +256,7 @@ describe('staging a Humility visit', () => {
     expect(JSON.stringify(actions.actions)).toBe(before);
   });
 
-  it('adds a wait after the launch to fill the exported window', () => {
+  it('adds a wait after the launch to fill the makespan the visit was solved with', () => {
     const result = stage();
     const index = result.findIndex(a => a.type === 'launch_missions');
     expect(result[index].totalTimeSeconds).toBe(2400);
@@ -241,8 +265,17 @@ describe('staging a Humility visit', () => {
     expect(result[index + 1].sourceTag).toBe(humilitySourceTag('humility'));
   });
 
-  it('does not add a negative wait when launches exceed the exported window', () => {
-    const result = stage(plan(), { ...visit(), makespanSeconds: 1 });
+  it('adds no wait for a remainder that is only rounding', () => {
+    for (const rounding of [0, 0.4]) {
+      const result = stage(plan(), { ...visit(), makespanSeconds: 2400 + rounding });
+      expect(result.some(a => a.type === 'wait_for_time')).toBe(false);
+    }
+  });
+
+  it("never schedules the launch for longer than the optimizer's own layout", () => {
+    // Longest first onto the freest slot can take longer than the optimizer's packing of the same ships.
+    const result = stage(plan(), { ...visit(), makespanSeconds: 2000 });
+    expect(result.find(a => a.type === 'launch_missions')!.totalTimeSeconds).toBe(2000);
     expect(result.some(a => a.type === 'wait_for_time')).toBe(false);
   });
 
@@ -279,7 +312,8 @@ describe('staging a Humility visit', () => {
     const fuel = actions.actions.find(a => a.type === 'store_fuel' && a.payload.egg === 'integrity')!;
     expect(fuel.dependsOn).toContain(actions.actions[0].id);
     expect(actions.actions[0].dependents).toContain(fuel.id);
-    expect(useHumilityMissionsStore().isStaged(visit())).toBe(true);
+    const launch = actions.actions.find(a => a.type === 'launch_missions')!;
+    expect(launch.sourceTag).toBe(humilitySourceTag('humility'));
   });
 
   it('preserves the initial farm and snapshot except for the starting egg, including on export', async () => {
@@ -344,6 +378,53 @@ describe('staging a Humility visit', () => {
     const before = JSON.stringify({ actions: actions.actions, snapshot: actions._initialSnapshot });
     await expect(useHumilityMissionsStore().stage(v)).rejects.toThrow(/overflow/);
     expect(JSON.stringify({ actions: actions.actions, snapshot: actions._initialSnapshot })).toBe(before);
+  });
+});
+
+describe('earning the gems for the launch', () => {
+  // No windfall in the bank: the launch has to be paid for out of the visit's earnings.
+  const earningPlan = (): Action[] => [
+    createSimAction('start_ascension', { initialEgg: 'curiosity' }),
+    shift('humility'),
+  ];
+  const launchOf = (actions: Action[]) => actions.find(a => a.type === 'launch_missions')!;
+  function earningBase() {
+    const base = baseState();
+    base.population = 1e9;
+    return base;
+  }
+
+  it('goes on while the ships fly, so the launch takes the longer of the two and not both', () => {
+    const v = visit('ATREGGIES', 1);
+    const base = earningBase();
+    const staged = stage(earningPlan(), v, base);
+    const at = staged.findIndex(a => a.type === 'launch_missions');
+    // The same launch made by hand is paid for in full before it goes.
+    const byHand = { ...staged[at], payload: { ...staged[at].payload, savesInFlight: undefined } } as Action;
+    const [manual] = simulate([byHand], getSimulationContext(), createBaseEngineState(staged[at - 1].endState), at);
+    const flight = (staged[at].payload as { totalTimeSeconds: number }).totalTimeSeconds;
+    const earning = manual.totalTimeSeconds - flight;
+    expect(earning).toBeGreaterThan(0);
+    expect(staged[at].totalTimeSeconds / Math.max(earning, flight)).toBeCloseTo(1, 9);
+    // It is paid for all the same.
+    expect(staged[at].endState.bankValue).toBeGreaterThanOrEqual(-1e-6 * staged[at].cost);
+  });
+
+  it('counts towards the makespan, so the visit lasts that long unless the gems take longer', () => {
+    const alone = launchOf(stage(earningPlan(), visit('ATREGGIES', 1), earningBase())).totalTimeSeconds;
+    const waitWithin = (makespanSeconds: number) =>
+      stage(earningPlan(), { ...visit('ATREGGIES', 1), makespanSeconds }, earningBase()).find(
+        a => a.type === 'wait_for_time'
+      )?.totalTimeSeconds;
+    expect(waitWithin(2 * alone)! / alone).toBeCloseTo(1, 6);
+    expect(waitWithin(alone / 2)).toBeUndefined();
+  });
+
+  it('keeps its length when the plan is simulated again', () => {
+    const base = earningBase();
+    const staged = stage(earningPlan(), visit('ATREGGIES', 1), base);
+    const again = simulate(staged, getSimulationContext(), base);
+    expect(launchOf(again).totalTimeSeconds).toBe(launchOf(staged).totalTimeSeconds);
   });
 });
 

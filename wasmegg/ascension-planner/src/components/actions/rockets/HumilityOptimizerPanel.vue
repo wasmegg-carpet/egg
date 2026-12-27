@@ -138,7 +138,7 @@
         </div>
 
         <div>
-          <label for="humility-optimizer-gems" class="block text-xs font-medium text-gray-700">Ship price limit</label>
+          <label for="humility-optimizer-gems" class="block text-xs font-medium text-gray-700">Total gem budget</label>
           <select
             id="humility-optimizer-gems"
             :value="settings.gemLimit"
@@ -151,11 +151,12 @@
           <p class="mt-1 text-[11px] text-gray-400 leading-normal">
             <template v-if="settings.gemLimit === 'plan'">
               <template v-if="!timeInvalid">
-                Only ships costing up to {{ formatNumber(gemBudget, 1) }} gems, the visit's earnings over that time.
+                All the ships together cost at most {{ formatNumber(earnedGems, 1) }} gems, what the visit earns over
+                that time.
               </template>
-              <template v-else>Only ships the visit's earnings can pay for in that time.</template>
+              <template v-else>All the ships together cost at most what the visit earns in that time.</template>
             </template>
-            <template v-else>Any ship, however long it takes to afford.</template>
+            <template v-else>Any ships, however long they take to afford.</template>
           </p>
         </div>
 
@@ -195,7 +196,7 @@
         <div v-else class="relative">
           <div class="space-y-3" :class="stale ? 'opacity-40 pointer-events-none transition-opacity' : ''">
             <p v-if="totalShips === 0" class="text-xs text-gray-500">
-              No ship set fits these budgets. Try more time, a full tank, or no ship price limit.
+              No ship set fits these budgets. Try more time, a full tank, or no gem limit.
             </p>
 
             <template v-else-if="view && projected">
@@ -290,15 +291,20 @@
               <!-- Applying it -->
               <div class="border-t border-gray-100 pt-3 space-y-2">
                 <p v-if="saving?.withEarningsSet !== undefined" class="text-[11px] text-gray-600 leading-normal">
-                  Saving for these ships takes {{ formatDuration(saving.seconds) }} on the elr set,
-                  {{ formatDuration(saving.withEarningsSet) }} on the earnings set.
+                  Earning the gems for these ships outlasts their flights by {{ formatDuration(saving.seconds) }} on the
+                  elr set{{
+                    saving.withEarningsSet > 0
+                      ? `, ${formatDuration(saving.withEarningsSet)} on the earnings set`
+                      : ' and is done in time on the earnings set'
+                  }}.
                   <label class="ml-1 inline-flex items-center gap-1 cursor-pointer">
                     <input v-model="swapSet" type="checkbox" class="h-3 w-3 rounded text-blue-600 border-gray-300" />
                     Swap to the earnings set for the launch
                   </label>
                 </p>
                 <p v-else-if="saving && saving.seconds >= 60" class="text-[11px] text-gray-600">
-                  The launch waits {{ formatDuration(saving.seconds) }} for the gems these ships cost.
+                  Earning the gems for these ships outlasts their flights by {{ formatDuration(saving.seconds) }}, which
+                  the visit is lengthened by.
                 </p>
 
                 <div class="flex flex-wrap items-center gap-2">
@@ -365,7 +371,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
 
-import { fuelTankSizes, iconURL, virtueShipGemCosts } from 'lib';
+import { fuelTankSizes, iconURL } from 'lib';
 import { finalizeSolutions, formatProbabilityForDisplay, solutionView } from 'lib/mission-optimizer';
 import { createOptimizerClient, type OptimizerClient } from 'lib/mission-optimizer/optimizer-client';
 import { EFFORT_LEVELS, EFFORT_META } from 'lib/mission-optimizer/effort';
@@ -385,13 +391,13 @@ import { useActionsStore } from '@/stores/actions';
 import { useHumilityMissionsStore } from '@/stores/humilityMissions';
 import { useHumilityOptimizerStore } from '@/stores/humilityOptimizer';
 import { useInitialStateStore } from '@/stores/initialState';
-import { usePlanStore } from '@/stores/plan';
 import { formatDuration, formatNumber } from '@/lib/format';
-import { HumilityMissionsError, launchSchedule, resolveLaunches } from '@/lib/humilityMissions';
+import { HumilityMissionsError, resolveLaunches } from '@/lib/humilityMissions';
 import { humilitySourceTag, previewLaunchDurations } from '@/lib/humilityMissionsStage';
 import {
   currentHumilityVisit,
   durationSeconds,
+  gemBudgetToAsk,
   type CurrentVisit,
   type FuelBudget,
   type GemLimit,
@@ -409,7 +415,6 @@ const FUEL_OPTIONS: { value: FuelBudget; label: string }[] = [
 const store = useHumilityOptimizerStore();
 const actionsStore = useActionsStore();
 const initialStateStore = useInitialStateStore();
-const planStore = usePlanStore();
 const missionsStore = useHumilityMissionsStore();
 
 const eggIcon = (egg: VirtueEgg) => iconURL(`egginc/egg_${egg}.png`, 64);
@@ -424,12 +429,7 @@ const reading = computed<{ current: CurrentVisit | null; error: string }>(() => 
     const current = currentHumilityVisit(
       actionsStore.actions,
       actionsStore.actionsBeforeInsertion,
-      initialStateStore.epicResearchLevels,
-      {
-        ascensionDate: planStore.ascensionDate,
-        ascensionTime: planStore.ascensionTime,
-        ascensionTimezone: planStore.ascensionTimezone,
-      }
+      initialStateStore.epicResearchLevels
     );
     return { current, error: '' };
   } catch (err) {
@@ -463,15 +463,15 @@ const bankedFuel = computed(() => {
   );
 });
 const tankCapacity = computed(() => fuelTankSizes[current.value?.visit.tankLevel ?? 0] ?? 0);
-const gemBudget = computed(() => (current.value ? gemBudgetFor(current.value.visit, timeSeconds.value) : NaN));
+const earnedGems = computed(() => (current.value ? gemBudgetFor(current.value.visit, timeSeconds.value) : NaN));
 
 // ---------------------------------------------------------------------------
 // Solving
 // ---------------------------------------------------------------------------
 
 // The meaning of the inputs, not their identity: the visit is rebuilt on every plan edit, and only a
-// change to what it has to spend should cost a solve.
-const questionKey = computed(() => {
+// change to what it has to spend should cost a solve. The gem budget is added below.
+const question = computed(() => {
   const visit = current.value?.visit;
   const asked = settings.value;
   if (!visit || !asked || !store.player) return '';
@@ -481,18 +481,19 @@ const questionKey = computed(() => {
     // A full tank is solved against the tank's size, whatever it holds.
     fuel: asked.fuelBudget === 'banked' ? [...visit.fuelByEgg] : null,
     tank: visit.tankLevel,
-    // The price limit only decides which ships are on the menu, so two budgets that afford the same
-    // ships pose the same question. Staging nudges the visit's earnings; this keeps that from
-    // re-solving, and possibly replacing, the answer that was just staged.
-    ships:
-      asked.gemLimit === 'plan'
-        ? Object.values(virtueShipGemCosts).filter(price => price <= gemBudget.value).length
-        : null,
     ftl: visit.epicResearchFTLLevel,
     zerog: visit.epicResearchZerogLevel,
     save: store.playerRevision,
   });
 });
+// What the ships may cost together, held at the answer's budget while that answer still stands.
+const gemBudget = computed(() => {
+  const answered = store.solved?.question === question.value ? store.solved : undefined;
+  return gemBudgetToAsk(earnedGems.value, answered);
+});
+const questionKey = computed(() =>
+  question.value === '' ? '' : `${question.value}|${settings.value?.gemLimit === 'plan' ? gemBudget.value : ''}`
+);
 // The event's "time left" is the one schedule setting that can be typed wrong.
 const scheduleInvalid = computed(() => settings.value !== null && scheduleArgsOf(settings.value) === null);
 const posed = computed(
@@ -516,13 +517,14 @@ async function solve() {
   const visit = current.value?.visit;
   const asked = settings.value;
   const player = store.player;
+  const asking = question.value;
   const key = questionKey.value;
   if (!visit || !asked || !player) {
     computing.value = false;
     return;
   }
   try {
-    const request = buildRequest(visit, asked, player);
+    const request = buildRequest(visit, asked, player, gemBudget.value);
     if (!request) return;
     const solutions = await (client ??= createOptimizerClient()).run(request.input);
     if (mine !== generation) return;
@@ -532,11 +534,13 @@ async function solve() {
     if (!solution) throw new Error('the optimizer returned no plan');
     store.solved = {
       visitId: visit.visitId,
+      question: asking,
       key,
       solution,
       timeSeconds: request.timeSeconds,
       gemBudget: request.gemBudget,
-      effort: asked.effort,
+      gemCost: projectSolvedVisit({ visit, solution }).gemCost,
+      earned: request.gemBudget,
       player,
     };
   } catch (err) {
@@ -579,12 +583,10 @@ const stale = computed(() => shown.value !== null && shown.value.key !== questio
 
 const view = computed(() => (shown.value ? solutionView(shown.value.solution, shown.value.player.inventory) : null));
 
-// The same projection the explorer writes to its humility missions file, so staging takes the one path.
+// What staging puts in the plan.
 const projected = computed(() => {
   const visit = current.value?.visit;
-  if (!visit || !shown.value) return null;
-  const { solution, effort, gemBudget: budget } = shown.value;
-  return projectSolvedVisit({ visit, solution, effort, gemBudget: budget });
+  return visit && shown.value ? projectSolvedVisit({ visit, solution: shown.value.solution }) : null;
 });
 const launches = computed(() => (projected.value ? resolveLaunches(projected.value) : []));
 const totalShips = computed(() => launches.value.reduce((sum, launch) => sum + launch.count, 0));
@@ -619,20 +621,17 @@ const fuelOverflow = computed(() => {
 // Staging
 // ---------------------------------------------------------------------------
 
-// How long the plan waits for the gems before the ships can go, on the set it has on and, where a swap
-// can be offered, on the earnings set. The launch's own duration is that wait plus the flight.
+// How much longer than the optimizer's makespan the visit has to last for the gems these ships cost, on the set it has
+// on and, where swapping would shorten that, on the earnings set.
 const saving = computed(() => {
   if (!projected.value || totalShips.value === 0) return null;
   try {
-    const context = getSimulationContext();
-    const durations = previewLaunchDurations(actionsStore.actions, projected.value, context);
+    const durations = previewLaunchDurations(actionsStore.actions, projected.value, getSimulationContext());
     if (!durations) return null;
-    const flight = launchSchedule(launches.value, context.epicResearchLevels['afx_mission_time'] ?? 0).totalSeconds;
-    return {
-      seconds: Math.max(0, durations.seconds - flight),
-      withEarningsSet:
-        durations.withEarningsSet === undefined ? undefined : Math.max(0, durations.withEarningsSet - flight),
-    };
+    const beyond = (seconds: number) => Math.max(0, seconds - projected.value!.makespanSeconds);
+    const seconds = beyond(durations.seconds);
+    const swapped = durations.withEarningsSet === undefined ? seconds : beyond(durations.withEarningsSet);
+    return { seconds, withEarningsSet: swapped < seconds ? swapped : undefined };
   } catch {
     return null;
   }
@@ -700,6 +699,8 @@ async function stage() {
     const { visitId, key } = shown.value!;
     await missionsStore.stage(projected.value, { equipEarningsSet: swap });
     store.stagedAnswers[visitId] = { key, swap };
+    // Whatever staging did to the visit's earnings, this is still the answer to the question. See `gemBudgetToAsk`.
+    if (store.solved?.key === key) store.solved = { ...store.solved, earned: earnedGems.value };
   } catch (err) {
     stageError.value = err instanceof HumilityMissionsError ? err.message : (err as Error).message;
   } finally {

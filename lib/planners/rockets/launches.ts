@@ -1,4 +1,4 @@
-/** Shared launch costs and scheduling for the mission grid and imported plans. */
+/** Shared launch costs and scheduling for the mission grid and staged optimizer plans. */
 
 import { createEmptyFuelAmounts, type FuelEgg } from '@planner/types';
 import {

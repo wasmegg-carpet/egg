@@ -93,9 +93,7 @@ set. How much of the observed violation each mechanism accounts for is open, and
 the A1/A2 monotonicity invariants are not theorems even at proven optimality until
 it is settled.
 
-**Menu inputs.** A NaN `maximumCost` is rejected with a `RangeError` (it would compare
-false against every price and empty the menu); `Infinity` remains the legal "whole
-menu". An option whose `actualTime` is NaN because the launch period was NaN keeps its
+**Menu inputs.** An option whose `actualTime` is NaN because the launch period was NaN keeps its
 raw duration: a NaN period imposes no floor. An option with no finite raw duration is
 still dropped, and a target with no recorded drops makes no option at all.
 
@@ -201,10 +199,10 @@ large it is.
 
 `OptimizeArgs.gemBudget` is the plan's **total** gem budget: every launch together costs
 at most that many gems. It reaches the MILP's `gem` row and the judge
-(`solver/SPEC.md` section 19). There is no separate per-ship ceiling in either app: a
-ship dearer than the whole budget cannot be launched even once, so the total already
-excludes it. "Unlimited" sends no budget. `maximumCost` stays in `OptimizeArgs` as a menu
-filter for other callers.
+(`solver/SPEC.md` section 19). There is no separate per-ship ceiling: a ship dearer than
+the whole budget cannot be launched even once, so the total already excludes it. The
+artifact explorer sends what the player typed; the ascension planner sends what the visit
+earns over its time (`gemBudgetFor`, `plan/read.ts`). "Unlimited" sends no budget.
 
 ## Sleep
 
@@ -261,12 +259,10 @@ missing. Four things downstream read the plan differently because of it:
   air at bedtime is shown (a green or an indigo dot), not for how many nights,
   so lines split by that and the same mission can appear in both lists. Each
   list is sorted doubled before 1x, then by ship, duration and target.
-- _The export._ The humility missions file folds a mission's daytime and
-  overnight launches into one line (`launchTotals` with `byOvernight: false`), as it folds any two entries of one mission.
-  `makespanSeconds` is the wall-clock makespan above, `effort` is the cadence
-  while awake, and the visit carries `sleepSeconds` when the plan had a sleep
-  window. The ascension planner reads `makespanSeconds` as how long to wait the
-  visit out and does not read the other two.
+- _Staging._ What the ascension planner stages (`projectSolvedVisit`, `plan/write.ts`)
+  folds a mission's daytime and overnight launches into one line (`launchTotals` with
+  `byOvernight: false`), as it folds any two entries of one mission. `makespanSeconds`
+  is the wall-clock makespan above, which the planner waits the visit out for.
 
 `sleep.ts` is not shared with the arena, which keeps its own copy of the variant
 rule (`tests/arena/sleep.ts`); `tests/unit/sleep.spec.ts` holds the two to the
@@ -302,10 +298,10 @@ window, as the game doubles it: the layout flies doubled any 1x launch it finds
 there, and the solver's verifier holds both directions (`solver/SPEC.md`
 section 16). Every view folds `event` and `overhang`, which the
 player flies alike, and keeps a doubled launch apart from the same mission at
-1x: the totals and the legendary sources badge it, and the humility missions
-file writes it on its own line marked `doubled: true` (absent otherwise, so a
-file without an event is unchanged). The ascension planner carries the marker
-onto the staged launch's entry; it does not model what a mission brings home.
+1x: the totals and the legendary sources badge it, and `projectSolvedVisit`
+gives it a line of its own marked `doubled: true` (absent otherwise). The
+ascension planner carries the marker onto the staged launch's entry; it does not
+model what a mission brings home.
 
 **With sleep.** Both may be set at once. The window is then wall-clock time
 from now, nights included, and the player is taken to be at the start of a
@@ -341,8 +337,7 @@ The solver re-times every calendar on the pad and verifies it there
 (`solver/SPEC.md` section 18), so every launch time a view shows keeps it, the
 timeline, slot loads and nights included, read off the calendar as before. The
 player stays up for the launches the pad sends back to back from T+0, which can
-run past bedtime. The solution carries `fuelingRate`, and so does the humility
-missions file (absent without one; the ascension planner does not read it).
+run past bedtime. The solution carries `fuelingRate`.
 
 ## Module boundaries that are load-bearing
 

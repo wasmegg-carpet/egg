@@ -83,8 +83,8 @@ export interface LaunchLine {
 // can name one mission several times, as a doubled launch's `event` and `overhang` variants or from more than one
 // option, and the player cannot tell those apart. `byOvernight` also keeps a mission's launches apart by whether
 // they are in the air at bedtime, as the card's two lists do, counting each launch where the calendar flies it, so
-// the totals say what the timeline shows; how many nights a launch is in the air for is not a line of its own. The
-// humility missions file totals across both, because the ascension planner flies them alike. Sorted awake before
+// the totals say what the timeline shows; how many nights a launch is in the air for is not a line of its own. What
+// the ascension planner stages totals across both, because it flies them alike. Sorted awake before
 // overnight, then doubled (2x) before 1x, then by ship, duration and target, so a list is a function of the plan
 // rather than of the order the solver emitted its choices in.
 export function launchTotals(solution: OptimizerSolution, { byOvernight = true } = {}): LaunchLine[] {

@@ -12,7 +12,7 @@ import type { OptimizerSolution } from 'lib/mission-optimizer/types';
 import type { HumilityVisit } from 'lib/mission-optimizer/plan/read';
 import { normalizeScheduleSettings } from 'lib/mission-optimizer/schedule-settings';
 
-import { newVisitSettings, type OptimizerVisitSettings } from '@/lib/humilityOptimizer';
+import { newVisitSettings, type GemsAnswered, type OptimizerVisitSettings } from '@/lib/humilityOptimizer';
 import { useInitialStateStore } from './initialState';
 
 const STORAGE_KEY = 'humility_optimizer';
@@ -28,13 +28,13 @@ interface Persisted {
 }
 
 /** One answer, with the question it answers so a stale one is never shown against new inputs. */
-export interface SolvedVisit {
+export interface SolvedVisit extends GemsAnswered {
   visitId: string;
+  /** The question without its gem budget, and with it. See `gemBudgetToAsk`. */
+  question: string;
   key: string;
   solution: OptimizerSolution;
   timeSeconds: number;
-  gemBudget: number;
-  effort: string;
   player: PlayerData;
 }
 
@@ -83,9 +83,8 @@ export const useHumilityOptimizerStore = defineStore('humilityOptimizer', () => 
    * What the visit is being solved for: its own choices, or the last ones made for any visit. Never writes,
    * so it is safe to call from a computed.
    *
-   * The time the plan already spends on Humility is deliberately not a starting point here, as it is in
-   * the explorer: inline, the missions are what is about to be scheduled, and what the plan has there
-   * before them is the wait for the habs to refill.
+   * The time the plan already spends on Humility is deliberately not a starting point: the missions are what
+   * is about to be scheduled, and what the plan has there before them is the wait for the habs to refill.
    */
   function settingsFor(visit: HumilityVisit): OptimizerVisitSettings {
     return persisted.value.visits[visit.visitId] ?? persisted.value.template;

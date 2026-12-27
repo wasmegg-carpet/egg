@@ -18,7 +18,7 @@
  * - truthEggsStore: all eggsDelivered=0, all teEarned=0
  * - salesStore: no sales active, no earnings boost
  * - notesStore: empty notes array
- * - humilityMissionsStore: no file loaded, no fuel drift
+ * - humilityMissionsStore: no fuel drift
  *
  * NOT reset (intentionally):
  * - eventsStore: holds game calendar data, not per-session state
@@ -84,6 +84,6 @@ export async function resetAllStores(): Promise<void> {
   useSilosStore().$reset();
   useSalesStore().$reset();
   useNotesStore().$reset();
-  // The file is keyed to the plan it was exported from, so it does not survive a plan change.
+  // What it reports is about the visit last staged into the old plan.
   useHumilityMissionsStore().clear();
 }

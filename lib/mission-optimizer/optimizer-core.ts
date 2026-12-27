@@ -68,15 +68,11 @@ export interface OptimizeArgs {
   // out (`solver/SPEC.md` section 18). Both apps pass `fuelingRateOfLevel` of the tank level (`fueling.ts`). Absent fuels
   // every launch in no time, the plan without the pad exactly.
   fuelingRate?: number;
-  // Not a budget the plan spends against but a threshold on the menu: it drops ships the player
-  // will not pay for, and leaves the feasible set bounded at any value, so `Infinity` is a legal
-  // way to say "the whole menu" where an infinite capacity would be malformed.
-  maximumCost: number | undefined;
   ownedStock: Map<string, number>;
   // Golden egg cap on the plan's crafts, or absent for no cap. It has to reach both the MILP and the
   // judge's craft LP, or the cap does not bind on the craft counts the card actually prints.
   craftBudget?: CraftBudget;
-  // The TOTAL gem cost every launch of the plan may add up to, or absent for no cap. Passed through to the
+  // The gems every launch of the plan may cost together, or absent for no cap. Passed through to the
   // solve unchanged; `normalizeProblem` holds it to the budget rule (see `solver/types.ts`). A ship that
   // costs more than the whole budget cannot be launched once, so the model drops it on its own.
   gemBudget?: number;
@@ -164,13 +160,8 @@ export function slotSummariesOfCalendar(
 // The whole plan, start to finish. Async because the solver is a WebAssembly module instantiated once;
 // every call after the first resolves off a cached promise.
 export async function optimizeFull(args: OptimizeArgs): Promise<OptimizerSolution> {
-  const { recipeDag, fuelByEggCapacity, maximumCost, ownedStock, craftBudget, gemBudget } = args;
+  const { recipeDag, fuelByEggCapacity, ownedStock, craftBudget, gemBudget } = args;
 
-  // A NaN threshold compares false against every price, so it would drop the whole menu and hand back an
-  // empty plan as if nothing were affordable. Infinity is the legal "whole menu"; NaN is a caller bug.
-  if (maximumCost !== undefined && Number.isNaN(maximumCost)) {
-    throw new RangeError('maximumCost must be a number or undefined, got NaN');
-  }
   const menu = args.options.map(withFiniteFloor);
 
   // A sleep window turns the wall-clock horizon into two budgets per slot, waking seconds and nights, and
@@ -241,8 +232,7 @@ export async function optimizeFull(args: OptimizeArgs): Promise<OptimizerSolutio
       (ZERO_TOL < o.actualTime || nights > 0 || o.atStartSeconds !== undefined) &&
       o.actualTime <= S &&
       nights <= nightsPerSlot &&
-      axes.every(ax => fuelCostOnAxis(o, ax) <= ax.capacity) &&
-      (maximumCost === undefined || o.cost <= maximumCost)
+      axes.every(ax => fuelCostOnAxis(o, ax) <= ax.capacity)
     );
   });
 

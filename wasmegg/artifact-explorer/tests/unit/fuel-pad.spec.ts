@@ -386,7 +386,6 @@ describe('a problem without the fueling pad', () => {
       fuelCapacity: 1e9,
       timeCapacityPerSlot: 3 * D,
       ownedStock: new Map<string, number>(),
-      maximumCost: undefined,
     };
     expect((await optimizeFull(args)).fuelingRate).toBeUndefined();
     const padded = await optimizeFull({ ...args, fuelingRate: 2 });

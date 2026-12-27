@@ -1,5 +1,5 @@
-// Malformed or degenerate inputs to the solver's model, and the figures read off its answer: SOL-06, 07, 14, 15, 17, 18,
-// 19, 21 and 22.
+// Malformed or degenerate inputs to the solver's model, and the figures read off its answer: SOL-06, 07, 14, 15, 18, 19,
+// 21 and 22.
 import { describe, expect, it } from 'vitest';
 import { ei } from 'lib';
 import { buildRecipeDag } from 'lib/mission-optimizer';
@@ -15,7 +15,6 @@ const base = (
 ): OptimizeArgs => ({
   fuelCapacity: 1000,
   timeCapacityPerSlot: 10000,
-  maximumCost: undefined,
   ownedStock: new Map(),
   ...over,
 });
@@ -98,24 +97,6 @@ describe('SOL-15: merged options report order-dependent running time', () => {
     const ab = await optimizeFull(args([slow, fast]));
     const ba = await optimizeFull(args([fast, slow]));
     expect(ab.runningTimeSeconds).toBe(ba.runningTimeSeconds);
-  });
-});
-
-describe('SOL-17: NaN maximumCost', () => {
-  it('does not silently return an empty plan from a non-empty menu', async () => {
-    const dag = craftDag(0.1);
-    const options = [makeOpt(10, 1000, [['B', 5]])];
-    const ctl = await optimizeFull(base({ options, recipeDag: dag, desiredArtifactNodeIds: ['A'] }));
-    expect(ctl.choiceHistory.length).toBeGreaterThan(0);
-    let threw = false;
-    let nonEmpty = false;
-    try {
-      const s = await optimizeFull(base({ options, recipeDag: dag, desiredArtifactNodeIds: ['A'], maximumCost: NaN }));
-      nonEmpty = s.choiceHistory.length > 0;
-    } catch {
-      threw = true;
-    }
-    expect(threw || nonEmpty).toBe(true);
   });
 });
 

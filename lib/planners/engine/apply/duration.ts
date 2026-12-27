@@ -259,7 +259,10 @@ export function getActionDuration(
 
   if (action.type === 'launch_missions') {
     const T = action.cost > 0 ? getTimeToSave(action.cost, prevSnapshot, transitions) : 0;
-    return T + ((action.payload as LaunchMissionsPayload).totalTimeSeconds || 0);
+    // Only launches the ascension planner's optimizer stages carry `savesInFlight`; see its payload type.
+    const payload = action.payload as LaunchMissionsPayload & { savesInFlight?: true };
+    const flight = payload.totalTimeSeconds || 0;
+    return payload.savesInFlight ? Math.max(T, flight) : T + flight;
   }
 
   // Priced for when the money is ready, so its wait can run on to a sale start past the save time.

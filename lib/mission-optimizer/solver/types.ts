@@ -71,7 +71,7 @@ export interface PlanProblem {
   // `allocation[i] * options[i].cost` may not exceed it, a doubled launch costing what its 1x twin does. Absent
   // means no total cap, which is what every caller predating it gets. It is a budget like the others above, so a
   // NaN or negative value normalizes to 0 (only free launches), and so does `Infinity`: "unlimited" is spelled by
-  // leaving it out. A per-ship price ceiling is a different thing and stays a filter on the menu, upstream.
+  // leaving it out.
   // With a cap present, an option whose `cost` is not a finite non-negative number is dropped.
   readonly gemBudget?: number;
 }

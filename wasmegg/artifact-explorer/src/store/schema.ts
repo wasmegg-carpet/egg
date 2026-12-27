@@ -80,13 +80,13 @@ export const DEFAULT_WAIT_TIME_DAYS = '30';
 // overwrites it with the real balance while the cap is off.
 export const DEFAULT_MAX_GOLDEN_EGG_COST = 1e7;
 
-// Sleep and the 2x capacity event (`ScheduleSettings`) describe the player rather than a visit, so they are one
-// setting for every plan visit.
 export interface MissionFilters extends ScheduleSettings {
   effort: EffortLevel;
-  // Maximum gem cost of a mission's ship on the Egg of Humility.
-  maxGemCostEnabled: boolean;
-  maxGemCost: number;
+  // Gems every launch of the plan may cost together, at the prices ships have on the Egg of Humility. Saved filters
+  // from before this was a total carry `maxGemCost`, the most one ship could cost. No total follows from that, so it
+  // is not read and the budget starts off.
+  gemBudgetEnabled: boolean;
+  gemBudget: number;
   // Golden eggs the plan's crafts may cost in total. Off by default; while off
   // the value tracks the loaded save's balance.
   maxGoldenEggCostEnabled: boolean;
@@ -103,8 +103,8 @@ export interface MissionFilters extends ScheduleSettings {
 export function newMissionFilters(): MissionFilters {
   return {
     effort: 'medium',
-    maxGemCostEnabled: false,
-    maxGemCost: virtueShipGemCosts[ei.MissionInfo.Spaceship.ATREGGIES],
+    gemBudgetEnabled: false,
+    gemBudget: virtueShipGemCosts[ei.MissionInfo.Spaceship.ATREGGIES],
     maxGoldenEggCostEnabled: false,
     maxGoldenEggCost: DEFAULT_MAX_GOLDEN_EGG_COST,
     waitTimeDays: DEFAULT_WAIT_TIME_DAYS,
@@ -118,11 +118,10 @@ export function isMissionFilters(x: unknown): x is MissionFilters {
   const m = x as MissionFilters;
   return (
     (m.effort === undefined || isEffortLevel(m.effort)) &&
-    (m.maxGemCostEnabled === undefined || typeof m.maxGemCostEnabled === 'boolean') &&
-    (m.maxGemCost === undefined || typeof m.maxGemCost === 'number') &&
-    (m.maxGoldenEggCostEnabled === undefined || typeof m.maxGoldenEggCostEnabled === 'boolean') &&
-    // Finite and non-negative, not merely a number: `buildModel` reads a negative or non-finite capacity as
-    // "no cap", so a value that fails this would leave the checkbox on with nothing enforcing it.
+    // Finite and non-negative, not merely numbers: `normalizeProblem` throws on any other capacity (there is no
+    // "no cap" reading of one), so values that fail this are rejected here.
+    (m.gemBudgetEnabled === undefined || typeof m.gemBudgetEnabled === 'boolean') &&
+    (m.gemBudget === undefined || (Number.isFinite(m.gemBudget) && m.gemBudget >= 0)) &&
     (m.maxGoldenEggCost === undefined || (Number.isFinite(m.maxGoldenEggCost) && m.maxGoldenEggCost >= 0)) &&
     (m.waitTimeDays === undefined || typeof m.waitTimeDays === 'string') &&
     (m.fuelFromTankContents === undefined || typeof m.fuelFromTankContents === 'boolean') &&

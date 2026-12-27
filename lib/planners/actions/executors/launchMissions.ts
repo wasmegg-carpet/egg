@@ -13,7 +13,7 @@ import type { LaunchMissionEntry, LaunchMissionsPayload } from '@planner/types';
 import { SHIP_INFO, DURATION_NAMES, type Spaceship, type DurationType } from '@planner/lib/missions';
 import { formatDuration } from '@planner/lib/format';
 
-// Only an imported plan aims a launch at anything; one built by hand in the mission grid carries no
+// Only the mission optimizer aims a launch at anything; one built by hand in the mission grid carries no
 // target and makes no claim about one, so it says nothing rather than "untargeted".
 function targetLabel(entry: LaunchMissionEntry): string {
   if (entry.targetAfxId === undefined) return '';

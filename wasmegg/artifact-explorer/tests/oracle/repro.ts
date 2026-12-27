@@ -51,7 +51,6 @@ async function main(): Promise<void> {
     timeCapacityPerSlot: inst.timeCapacityPerSlot,
     ownedStock: inst.ownedStock,
     craftBudget: inst.craftBudget,
-    maximumCost: Infinity,
   });
   const alloc = new Array<number>(inst.options.length).fill(0);
   for (const h of sol.choiceHistory) {

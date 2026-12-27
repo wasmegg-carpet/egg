@@ -25,7 +25,6 @@ describe('SOL-20(b): dropped report', () => {
         desiredArtifactNodeIds: ['A'],
         fuelCapacity: 1000,
         timeCapacityPerSlot: 10000,
-        maximumCost: undefined,
         ownedStock: new Map(),
       });
     state.failExact = false;
