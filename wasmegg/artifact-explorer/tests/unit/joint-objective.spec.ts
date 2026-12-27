@@ -20,7 +20,6 @@ describe('the product objective reduces to the linear score at n=1', () => {
     fuelCapacity: 65,
     timeCapacityPerSlot: 40,
     ownedStock: new Map<string, number>(),
-    maximumCost: Infinity,
   };
 
   // The craft-conservation polytope at an inventory of k of the leaf, maximized on A's craft column.

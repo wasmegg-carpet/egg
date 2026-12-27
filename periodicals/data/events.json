@@ -29799,6 +29799,24 @@
     "ultra": false
   },
   {
+    "endTimestamp": 1795021200,
+    "id": "event-11-17",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1794934800,
+    "type": "drone-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795021200,
+    "id": "ultra-11-17",
+    "message": "2x BOOST DURATION!",
+    "multiplier": 2,
+    "startTimestamp": 1794934800,
+    "type": "boost-duration",
+    "ultra": true
+  },
+  {
     "endTimestamp": 1795107600,
     "id": "event-11-18",
     "message": "80% OFF HEN HOUSES!",
@@ -29813,6 +29831,627 @@
     "message": "4x PIGGY GROWTH!",
     "multiplier": 4,
     "startTimestamp": 1795021200,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795194000,
+    "id": "event-11-19",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1795107600,
+    "type": "vehicle-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795194000,
+    "id": "ultra-11-19",
+    "message": "15% OFF SHELLS!",
+    "multiplier": 0.85,
+    "startTimestamp": 1795107600,
+    "type": "shell-sale",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1795280400,
+    "id": "event-11-20",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1795194000,
+    "type": "research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795366800,
+    "id": "event-11-21",
+    "message": "DOUBLE PRESTIGE!!",
+    "multiplier": 2,
+    "startTimestamp": 1795280400,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795366800,
+    "id": "ultra-11-21",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1795280400,
+    "type": "vehicle-sale",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1795453200,
+    "id": "event-11-21-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1795280400,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795453200,
+    "id": "event-11-22",
+    "message": "35% OFF EPIC RESEARCH!!",
+    "multiplier": 0.65,
+    "startTimestamp": 1795366800,
+    "type": "epic-research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795539600,
+    "id": "event-11-23",
+    "message": "2x EARNINGS!",
+    "multiplier": 2,
+    "startTimestamp": 1795453200,
+    "type": "earnings-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795539600,
+    "id": "ultra-11-23",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1795453200,
+    "type": "drone-boost",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1795626000,
+    "id": "event-11-24",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1795539600,
+    "type": "drone-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795712400,
+    "id": "event-11-25",
+    "message": "2x BOOST DURATION!",
+    "multiplier": 2,
+    "startTimestamp": 1795626000,
+    "type": "boost-duration",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795712400,
+    "id": "event-11-25-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1795626000,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795712400,
+    "id": "ultra-11-25",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1795626000,
+    "type": "hab-sale",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1795798800,
+    "id": "event-11-26",
+    "message": "2x GIFTS!",
+    "multiplier": 2,
+    "startTimestamp": 1795712400,
+    "type": "gift-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795885200,
+    "id": "event-11-27",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1795798800,
+    "type": "research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1795885200,
+    "id": "ultra-11-27",
+    "message": "2x GIFTS!",
+    "multiplier": 2,
+    "startTimestamp": 1795798800,
+    "type": "gift-boost",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1795971600,
+    "id": "event-11-28",
+    "message": "DOUBLE PRESTIGE!!",
+    "multiplier": 2,
+    "startTimestamp": 1795885200,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796058000,
+    "id": "event-11-28-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1795885200,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796058000,
+    "id": "event-11-29",
+    "message": "30% OFF CRAFTING!",
+    "multiplier": 0.7,
+    "startTimestamp": 1795971600,
+    "type": "crafting-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796058000,
+    "id": "ultra-11-29",
+    "message": "3x FUELING!",
+    "multiplier": 3,
+    "startTimestamp": 1795971600,
+    "type": "mission-fuel",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1796144400,
+    "id": "event-11-29-2",
+    "message": "DOUBLE CAPACITY!",
+    "multiplier": 2,
+    "startTimestamp": 1795971600,
+    "type": "mission-capacity",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796144400,
+    "id": "event-11-30",
+    "message": "2x EARNINGS!",
+    "multiplier": 2,
+    "startTimestamp": 1796058000,
+    "type": "earnings-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796230800,
+    "id": "event-12-1",
+    "message": "15% OFF SHELLS!",
+    "multiplier": 0.85,
+    "startTimestamp": 1796144400,
+    "type": "shell-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796230800,
+    "id": "ultra-12-1",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1796144400,
+    "type": "hab-sale",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1796317200,
+    "id": "event-12-2",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1796230800,
+    "type": "hab-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796317200,
+    "id": "event-12-2-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1796230800,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796403600,
+    "id": "event-12-3",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1796317200,
+    "type": "drone-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796403600,
+    "id": "ultra-12-3",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1796317200,
+    "type": "vehicle-sale",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1796490000,
+    "id": "event-12-4",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1796403600,
+    "type": "research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796576400,
+    "id": "event-12-5",
+    "message": "DOUBLE PRESTIGE!!",
+    "multiplier": 2,
+    "startTimestamp": 1796490000,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796576400,
+    "id": "ultra-12-5",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1796490000,
+    "type": "drone-boost",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1796662800,
+    "id": "event-12-5-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1796490000,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796662800,
+    "id": "event-12-6",
+    "message": "35% OFF EPIC RESEARCH!!",
+    "multiplier": 0.65,
+    "startTimestamp": 1796576400,
+    "type": "epic-research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796749200,
+    "id": "event-12-7",
+    "message": "2x EARNINGS!",
+    "multiplier": 2,
+    "startTimestamp": 1796662800,
+    "type": "earnings-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796749200,
+    "id": "ultra-12-7",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1796662800,
+    "type": "hab-sale",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1796835600,
+    "id": "event-12-8",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1796749200,
+    "type": "vehicle-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796922000,
+    "id": "event-12-9",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1796835600,
+    "type": "hab-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796922000,
+    "id": "event-12-9-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1796835600,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1796922000,
+    "id": "ultra-12-9",
+    "message": "2x BOOST DURATION!",
+    "multiplier": 2,
+    "startTimestamp": 1796835600,
+    "type": "boost-duration",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1797008400,
+    "id": "event-12-10",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1796922000,
+    "type": "drone-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797094800,
+    "id": "event-12-11",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1797008400,
+    "type": "research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797094800,
+    "id": "ultra-12-11",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1797008400,
+    "type": "vehicle-sale",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1797181200,
+    "id": "event-12-12",
+    "message": "DOUBLE PRESTIGE!!",
+    "multiplier": 2,
+    "startTimestamp": 1797094800,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797267600,
+    "id": "event-12-12-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1797094800,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797267600,
+    "id": "event-12-13",
+    "message": "30% OFF CRAFTING!",
+    "multiplier": 0.7,
+    "startTimestamp": 1797181200,
+    "type": "crafting-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797267600,
+    "id": "ultra-12-13",
+    "message": "2x BOOST DURATION!",
+    "multiplier": 2,
+    "startTimestamp": 1797181200,
+    "type": "boost-duration",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1797354000,
+    "id": "event-12-14",
+    "message": "2x EARNINGS!",
+    "multiplier": 2,
+    "startTimestamp": 1797267600,
+    "type": "earnings-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797440400,
+    "id": "event-12-15",
+    "message": "2x GIFTS!",
+    "multiplier": 2,
+    "startTimestamp": 1797354000,
+    "type": "gift-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797440400,
+    "id": "ultra-12-15",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1797354000,
+    "type": "hab-sale",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1797526800,
+    "id": "event-12-16",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1797440400,
+    "type": "vehicle-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797526800,
+    "id": "event-12-16-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1797440400,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797613200,
+    "id": "event-12-17",
+    "message": "3x FUELING!",
+    "multiplier": 3,
+    "startTimestamp": 1797526800,
+    "type": "mission-fuel",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797613200,
+    "id": "ultra-12-17",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1797526800,
+    "type": "drone-boost",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1797699600,
+    "id": "event-12-18",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1797613200,
+    "type": "research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797786000,
+    "id": "event-12-19",
+    "message": "TRIPLE PRESTIGE!!!",
+    "multiplier": 3,
+    "startTimestamp": 1797699600,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797786000,
+    "id": "ultra-12-19",
+    "message": "2x GIFTS!",
+    "multiplier": 2,
+    "startTimestamp": 1797699600,
+    "type": "gift-boost",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1797872400,
+    "id": "event-12-19-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1797699600,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797872400,
+    "id": "event-12-20",
+    "message": "35% OFF EPIC RESEARCH!!",
+    "multiplier": 0.65,
+    "startTimestamp": 1797786000,
+    "type": "epic-research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797958800,
+    "id": "event-12-21",
+    "message": "2x EARNINGS!",
+    "multiplier": 2,
+    "startTimestamp": 1797872400,
+    "type": "earnings-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1797958800,
+    "id": "ultra-12-21",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1797872400,
+    "type": "vehicle-sale",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1798045200,
+    "id": "event-12-22",
+    "message": "75% OFF VEHICLES!",
+    "multiplier": 0.25,
+    "startTimestamp": 1797958800,
+    "type": "vehicle-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798131600,
+    "id": "event-12-23",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1798045200,
+    "type": "hab-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798131600,
+    "id": "event-12-23-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1798045200,
+    "type": "piggy-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798131600,
+    "id": "ultra-12-23",
+    "message": "2x BOOST DURATION!",
+    "multiplier": 2,
+    "startTimestamp": 1798045200,
+    "type": "boost-duration",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1798218000,
+    "id": "event-12-24",
+    "message": "15% OFF SHELLS!",
+    "multiplier": 0.85,
+    "startTimestamp": 1798131600,
+    "type": "shell-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798304400,
+    "id": "event-12-25",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1798218000,
+    "type": "research-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798304400,
+    "id": "ultra-12-25",
+    "message": "4x DRONE REWARDS!",
+    "multiplier": 4,
+    "startTimestamp": 1798218000,
+    "type": "drone-boost",
+    "ultra": true
+  },
+  {
+    "endTimestamp": 1798390800,
+    "id": "event-12-26",
+    "message": "DOUBLE PRESTIGE!!",
+    "multiplier": 2,
+    "startTimestamp": 1798304400,
+    "type": "prestige-boost",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798477200,
+    "id": "event-12-26-2",
+    "message": "4x PIGGY GROWTH!",
+    "multiplier": 4,
+    "startTimestamp": 1798304400,
     "type": "piggy-boost",
     "ultra": false
   }

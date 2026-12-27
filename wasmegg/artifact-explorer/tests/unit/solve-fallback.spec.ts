@@ -1,7 +1,8 @@
 // What a solve does when HiGHS fails outright on the plan's MILP (`lib/mission-optimizer/solver/SPEC.md` sections 8
 // and 16): one retry with presolve on, and, with a 2x window, the same problem without the window flown under it,
-// so the window never does worse than no window. The arena's seed 2030 with a window straddling the horizon is the
-// case that came back empty.
+// so the window never does worse than no window. Without one, the best plan of a single ship, which needs no MILP. And
+// when HiGHS itself threw both times, an error rather than any plan: a failed solve is not an answer. The arena's seed
+// 2030 with a window straddling the horizon is the case that came back empty.
 
 import { describe, expect, it } from 'vitest';
 import { capacityVariants } from 'lib/mission-optimizer/capacity';
@@ -13,7 +14,7 @@ import { calendarFaults } from '../arena/calendar';
 import { run } from '../arena/harness';
 import { EVENT_REGIMES, generateInstance } from '../arena/instances';
 import { highs } from '../arena/solvers/highs';
-import { craftDag, makeOpt } from './spec-helpers';
+import { craftDag, makeNode, makeOpt } from './spec-helpers';
 
 const H = 3600;
 
@@ -21,12 +22,13 @@ const H = 3600;
 const isPlanMilp = (model: MilpModel) => model.rowNames.some(name => name.startsWith('cut_t'));
 const hasWindow = (model: MilpModel) => model.rowNames.some(name => name.startsWith('overhang_k'));
 
-// HiGHS as it fails out of `Highs_run`: no status, no incumbent.
+// HiGHS stopping with neither a status nor an incumbent, and HiGHS throwing out of `Highs_run`, which says why.
 const failed = (model: MilpModel) => ({
   status: 'unknown' as const,
   objective: 0,
   columnValues: new Float64Array(model.columnCount),
 });
+const threw = (model: MilpModel) => ({ ...failed(model), failure: 'HiGHS error -1' });
 
 function problemOf(options: LaunchOption[], window?: number): PlanProblem {
   return {
@@ -81,12 +83,42 @@ describe('a plan MILP HiGHS fails on', () => {
     expect(result.calendar!.flat().length).toBe(plain.calendar!.flat().length);
   });
 
-  it('without a window, still comes back empty when the retry fails too', async () => {
+  it('without a window, falls back on the best plan of one ship when the retry has nothing either', async () => {
     const solve = await loadHighs();
     const broken: MilpSolve = (model, limits) => (isPlanMilp(model) ? failed(model) : solve(model, limits));
-    const result = solveWith(problemOf(menu()), broken, DEFAULT_TUNING);
-    expect(result.allocation).toEqual([0, 0]);
-    expect(result.calendar).toEqual([[], [], []]);
+    const problem = problemOf(menu());
+    const result = solveWith(problem, broken, DEFAULT_TUNING);
+    // Three 2-hour launches of one ship a slot yield less than two 3-hour ones of the other, on a fuel tank of 12.
+    expect(result.allocation).toEqual([0, 6]);
+    expect(result.calendar!.map(slot => slot.length)).toEqual([2, 2, 2]);
+  });
+
+  it('is an error, not an empty plan, when HiGHS throws both times', async () => {
+    const solve = await loadHighs();
+    const broken: MilpSolve = (model, limits) => (isPlanMilp(model) ? threw(model) : solve(model, limits));
+    expect(() => solveWith(problemOf(menu()), broken, DEFAULT_TUNING)).toThrow('HiGHS failed: HiGHS error -1');
+    // The scale LPs are solves like any other.
+    expect(() => solveWith(problemOf(menu()), threw, DEFAULT_TUNING)).toThrow('HiGHS failed');
+    // With a window the problem without it has its own solve, which fails the same way.
+    expect(() => solveWith(problemOf(menu(), 4 * H), broken, DEFAULT_TUNING)).toThrow('HiGHS failed');
+  });
+
+  it('keeps the plan it has when only a refinement of it fails', async () => {
+    const solve = await loadHighs();
+    const two: PlanProblem = {
+      ...problemOf([makeOpt(1, 2 * H, [], [['A', 1e-4]]), makeOpt(1, 3 * H, [], [['C', 0.7]])]),
+      dag: new Map([
+        ['A', makeNode('A', true)],
+        ['C', makeNode('C', true)],
+      ]),
+      targets: ['A', 'C'],
+    };
+    let plans = 0;
+    const flaky: MilpSolve = (model, limits) =>
+      isPlanMilp(model) && ++plans > 1 ? threw(model) : solve(model, limits);
+    const result = solveWith(two, flaky, DEFAULT_TUNING);
+    expect(plans).toBeGreaterThan(1);
+    expect(result.allocation.every(n => n > 0)).toBe(true);
   });
 });
 

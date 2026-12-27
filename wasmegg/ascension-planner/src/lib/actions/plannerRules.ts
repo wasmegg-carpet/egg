@@ -94,7 +94,7 @@ export function registerPlannerStrategies(registerStrategy: typeof import('lib/p
   });
 }
 
-/** Solved humility visits go with the plan they were solved for, so a new plan starts without them. */
+/** The fuel drift reported on staging is about the plan the visit was staged into, so a new plan starts without it. */
 export function onPlanImported(): void {
   useHumilityMissionsStore().clear();
 }
@@ -195,7 +195,11 @@ export function plannerComputedFields(state: EngineState) {
 
 /** The simulation context fields only this planner has. */
 export function plannerContextFields() {
-  return { deferForEarningsMode: useAutoPlannerStore().deferForEarningsMode };
+  const autoPlanner = useAutoPlannerStore();
+  return {
+    deferForEarningsMode: autoPlanner.deferForEarningsMode,
+    researchInstructions: autoPlanner.researchInstructions,
+  };
 }
 
 /** This planner's engine state taken from a snapshot. Runs without Pinia in workers, so it can't use stores. */

@@ -350,15 +350,17 @@ watch(
 
 const isLoadoutOpen = ref(false);
 
-const loadoutSummary = computed(() =>
-  autoPlannerStore.loadoutInputs
-    ? summarizeLoadoutInputs(
-        autoPlannerStore.loadoutInputs,
-        !loadoutInputsEqual(autoPlannerStore.loadoutInputs, autoPlannerStore.defaultLoadoutInputs),
-        artifactSlotCount(initialStateStore.proPermit)
-      )
-    : ''
-);
+const loadoutSummary = computed(() => {
+  const inputs = autoPlannerStore.loadoutInputs;
+  if (!inputs) return '';
+  const customized = !loadoutInputsEqual(inputs, autoPlannerStore.defaultLoadoutInputs);
+  const summary = summarizeLoadoutInputs(
+    inputs,
+    customized && !autoPlannerStore.loadoutFromChain,
+    artifactSlotCount(initialStateStore.proPermit)
+  );
+  return customized && autoPlannerStore.loadoutFromChain ? `${summary} · From Chain Finder` : summary;
+});
 
 function inventoryLoadoutInputs(): AutoLoadoutInputs {
   return initialStateStore.rawBackup
@@ -380,6 +382,7 @@ function seedLoadoutInputs({ applyCache }: { applyCache: boolean }) {
   autoPlannerStore.defaultLoadoutInputs = fresh;
   if (!autoPlannerStore.loadoutInputs || (previousDefault && !loadoutInputsEqual(previousDefault, fresh))) {
     autoPlannerStore.loadoutInputs = cloneLoadoutInputs(fresh);
+    autoPlannerStore.loadoutFromChain = false;
   }
   if (applyCache) {
     const cached = consumeAutoPlannerLoadoutInputs(initialStateStore.playerId);
@@ -396,6 +399,7 @@ watch(
 
 function handleLoadoutChange(inputs: AutoLoadoutInputs) {
   autoPlannerStore.loadoutInputs = inputs;
+  autoPlannerStore.loadoutFromChain = false;
   // Back at the inventory default = nothing worth caching.
   const customized = !loadoutInputsEqual(inputs, autoPlannerStore.defaultLoadoutInputs);
   saveAutoPlannerLoadoutInputs(initialStateStore.playerId, customized ? inputs : null);

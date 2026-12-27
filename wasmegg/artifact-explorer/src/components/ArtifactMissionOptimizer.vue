@@ -3,7 +3,6 @@
     <div class="lg:sticky lg:top-4 self-start">
       <optimizer-sidebar
         :player-id="playerId"
-        :export-blocked="computing || !inputsValid || !!computeError"
         :wait-time-days="waitTimeDays"
         :time-budget-invalid="!timeBudgetValid"
         @submit-player-id="submitPlayerId"
@@ -16,6 +15,10 @@
         <h3 class="text-base font-semibold text-gray-700 mb-3">Best Ship Set</h3>
         <div class="relative">
           <div :class="dimSolution ? 'opacity-40 pointer-events-none transition-opacity' : ''">
+            <p v-if="playerLoadError" role="alert" class="mb-3 text-sm text-red-600">{{ playerLoadError }}</p>
+            <p v-if="noAnswerMessage && !computing" role="status" class="mb-3 text-sm text-amber-700">
+              {{ noAnswerMessage }}
+            </p>
             <optimizer-solution-card
               v-for="(view, i) in solutionViews"
               :key="'solution-' + i"
@@ -25,10 +28,10 @@
               :golden-egg-balance="snapshot?.goldenEggs ?? null"
               :targets="view.targets"
               :plan-cost="view.planCost"
-              :over-provisioned="(snapshot?.visitIndex ?? 0) > 0"
             />
+            <p v-if="loadingPlayer" role="status" class="text-sm text-gray-500">Loading the player's save…</p>
             <p
-              v-if="computing && solutionViews.length === 0"
+              v-else-if="computing && solutionViews.length === 0"
               role="status"
               class="flex items-center gap-2 text-sm text-gray-500"
             >
@@ -72,7 +75,14 @@
 <script lang="ts">
 import { computed, defineComponent, onUnmounted, PropType, ref, shallowRef, toRefs, watch } from 'vue';
 
-import { getArtifactTierPropsFromId, getSavedPlayerID, iconURL, requestFirstContact, savePlayerID } from 'lib';
+import {
+  formatDuration,
+  getArtifactTierPropsFromId,
+  getSavedPlayerID,
+  iconURL,
+  requestFirstContact,
+  savePlayerID,
+} from 'lib';
 
 import {
   currentOptimizerArtifactIds,
@@ -80,12 +90,11 @@ import {
   effectiveFuelByEggCapacity,
   effectiveFuelTankCapacity,
   effectiveTankLevel,
-  effectiveMaxGemCost,
+  effectiveGemBudget,
   effectiveCraftingBudget,
   costBudgetsValid,
   craftingCostInvalid,
   gemCostInvalid,
-  gemCostMode,
   effectivePreviousCraftsOverride,
   effectiveCraftingLevel,
   effectiveScheduleArgs,
@@ -94,21 +103,13 @@ import {
   playerGoldenEggs,
   playerInventory,
   scheduleInvalid,
+  clearPlayerData,
   setPlayerData,
   setWaitTimeDays,
 } from '@/store';
-import {
-  activePlanVisit,
-  loadedPlan,
-  clearSolvedVisit,
-  recordSolvedVisit,
-  setVisitWaitTime,
-  waitTimeInputFor,
-} from '@/store/plan';
-import { EFFORT_LAUNCH_PERIOD_SECONDS } from 'lib/mission-optimizer/effort';
+import { formatBudgetValue } from '@/store/budget-input';
+import { EFFORT_LAUNCH_PERIOD_SECONDS, type EffortLevel } from 'lib/mission-optimizer/effort';
 import { fuelingRateOfLevel } from 'lib/mission-optimizer/fueling';
-import { gemBudgetFor } from 'lib/mission-optimizer/plan/read';
-import { projectSolvedVisit } from 'lib/mission-optimizer/plan/write';
 import {
   buildRecipeDag,
   computeOwnedStock,
@@ -128,6 +129,10 @@ import OptimizerSidebar from './optimizer/OptimizerSidebar.vue';
 import OptimizerInventoryPanel from './optimizer/OptimizerInventoryPanel.vue';
 import OptimizerSolutionCard from 'ui/components/mission-optimizer/OptimizerSolutionCard.vue';
 
+// Module-wide because the player data it guards is: a response is applied only if no newer request, from this mount
+// or a later one, has been made since.
+let latestPlayerRequest = 0;
+
 export default defineComponent({
   components: { OptimizerSidebar, OptimizerInventoryPanel, OptimizerSolutionCard },
   props: {
@@ -136,26 +141,44 @@ export default defineComponent({
   setup(props) {
     const { artifactIds } = toRefs(props);
 
-    // Preserve budgets across unmounts and keep plan visits independent.
-    const waitTimeDays = computed(() =>
-      activePlanVisit.value ? waitTimeInputFor(activePlanVisit.value) : missionFilters.value.waitTimeDays
-    );
+    // Read from the store so the budget survives unmounts.
+    const waitTimeDays = computed(() => missionFilters.value.waitTimeDays);
     const maxWaitTimeSeconds = effectiveWaitTimeSeconds;
 
     function updateWaitTime(value: string) {
-      const visit = activePlanVisit.value;
-      if (visit) setVisitWaitTime(visit.visitId, value);
-      else setWaitTimeDays(value);
+      setWaitTimeDays(value);
     }
 
     const timeBudgetValid = computed(() => Number.isFinite(maxWaitTimeSeconds.value) && maxWaitTimeSeconds.value > 0);
 
     const playerId = ref(new URLSearchParams(window.location.search).get('playerId') || getSavedPlayerID() || '');
-    if (playerId.value) {
-      requestFirstContact(playerId.value).then(data => {
-        if (data.backup) setPlayerData(data.backup);
-      });
+    // True while a save is being fetched. No solve starts meanwhile: one would run on whatever inputs the page
+    // holds before the save arrives, and its answer would flash up before being replaced.
+    const loadingPlayer = ref(false);
+    const playerLoadError = ref('');
+    // Never rejects: a failed fetch is reported on the page, and the page then solves on the manual settings, as it
+    // would with no player id at all.
+    async function loadPlayer(id: string): Promise<void> {
+      const request = ++latestPlayerRequest;
+      loadingPlayer.value = true;
+      playerLoadError.value = '';
+      try {
+        const data = await requestFirstContact(id);
+        if (request !== latestPlayerRequest) return;
+        // What setPlayerData needs to replace the player's data; anything less is no save.
+        if (!data.backup?.game || !data.backup.artifactsDb) throw new Error('no save was returned');
+        setPlayerData(data.backup);
+      } catch (err) {
+        if (request !== latestPlayerRequest) return;
+        // The previous player's data would otherwise be solved, and shown, under this player's id.
+        clearPlayerData();
+        const reason = err instanceof Error ? err.message : String(err);
+        playerLoadError.value = `Could not load the save for ${id}: ${reason}. Planning with the manual settings instead.`;
+      } finally {
+        if (request === latestPlayerRequest) loadingPlayer.value = false;
+      }
     }
+    if (playerId.value) void loadPlayer(playerId.value);
 
     // let the settings UI show each target's prior craft count
     watch(
@@ -172,25 +195,21 @@ export default defineComponent({
     const submitPlayerId = async (id: string) => {
       playerId.value = id;
       savePlayerID(id);
-      const data = await requestFirstContact(id);
-      if (data.backup) setPlayerData(data.backup);
+      await loadPlayer(id);
     };
 
     const computing = ref(false);
     const computeError = ref('');
+    // Why the last solve launches nothing, naming the limit that emptied it. Empty when it launches something.
+    const noAnswerMessage = ref('');
     const computedResults = ref<OptimizerSolution[]>([]);
     const inputsValid = computed(() => timeBudgetValid.value && costBudgetsValid.value && !scheduleInvalid.value);
-    // Names the field that's blocking a solve, and — for a plan visit whose time budget is empty
-    // because the plan hasn't scheduled its missions yet — says why, rather than pointing at "the
-    // budget" in general.
+    // Names the field that's blocking a solve, rather than pointing at "the budget" in general.
     const invalidBudgetMessage = computed(() => {
       if (!timeBudgetValid.value) {
-        if (activePlanVisit.value && maxWaitTimeSeconds.value === 0) {
-          return "This visit's time budget is empty because the plan hasn't scheduled any Humility missions for it yet. Enter a time budget in the sidebar to solve it anyway.";
-        }
         return 'Enter a valid time budget in the sidebar — a positive duration such as 30, 12d12h, or 10h5m.';
       }
-      if (gemCostInvalid.value) return 'Enter a valid maximum purchase cost in the sidebar (e.g. 10S).';
+      if (gemCostInvalid.value) return 'Enter a valid total gem budget in the sidebar (e.g. 10S).';
       if (craftingCostInvalid.value) return 'Enter a valid maximum crafting cost in the sidebar (e.g. 25M).';
       if (scheduleInvalid.value) return 'Enter the time left in the 2× capacity event in the sidebar (e.g. 48h).';
       return 'Correct the invalid budget in the sidebar.';
@@ -202,16 +221,25 @@ export default defineComponent({
       time: number;
       inventory: typeof playerInventory.value;
       goldenEggs: number | null;
-      visitIndex: number;
     } | null>(null);
+    // The parts of the ships config the solve reads, other than epic research (`enumerateLaunchOptions` and the
+    // mission durations and capacities it prices). The rest (the drop-stats target checkboxes, the legacy
+    // only-Henners/Liners flags) is display, and changing it changes no answer, so it does not re-solve.
+    const solveShipsConfig = computed(() => {
+      const c = effectiveConfig.value;
+      return { shipLevels: c.shipLevels, shipVisibility: c.shipVisibility, showNodata: c.showNodata };
+    });
+
     // Compare the meaning of inputs, not their object identity or normalized spelling.
     // Launch enumeration is a deterministic function of config, targets, and effort.
     const questionKey = computed(() =>
       JSON.stringify({
-        priceMode: gemCostMode.value,
-        visit: activePlanVisit.value?.visitId,
         targets: artifactIds.value,
-        config: effectiveConfig.value,
+        config: {
+          ...solveShipsConfig.value,
+          ftl: effectiveConfig.value.epicResearchFTLLevel,
+          zerog: effectiveConfig.value.epicResearchZerogLevel,
+        },
         crafting: effectiveCraftingLevel.value,
         previousCrafts: effectivePreviousCraftsOverride.value,
         inventory: inventoryRevision.value,
@@ -221,7 +249,7 @@ export default defineComponent({
           : effectiveFuelTankCapacity.value,
         // The pad's rate follows the tank level, which a by-egg budget above does not show.
         tank: effectiveTankLevel.value,
-        price: effectiveMaxGemCost.value,
+        price: effectiveGemBudget.value,
         craftBudget: effectiveCraftingBudget.value,
         effort: missionFilters.value.effort,
         schedule: effectiveScheduleArgs.value,
@@ -256,7 +284,6 @@ export default defineComponent({
 
     const computeInputs = computed<OptimizerRequestInput | null>(() => {
       if (!inputsValid.value) return null;
-      const maxGemCost = effectiveMaxGemCost.value;
       const craftBudget =
         effectiveCraftingBudget.value !== undefined
           ? { capacity: effectiveCraftingBudget.value, unitPrices: craftUnitPrices.value }
@@ -273,7 +300,9 @@ export default defineComponent({
         // Each absent rather than 0 when off, so a request without sleep or an event carries neither field.
         ...effectiveScheduleArgs.value,
         ownedStock: playerOwnedStock.value,
-        maximumCost: maxGemCost,
+        // Every launch together costs at most this. There is no separate per-ship ceiling: a ship dearer than the
+        // whole budget cannot launch once, so the total excludes it anyway.
+        gemBudget: effectiveGemBudget.value,
         craftBudget,
       };
     });
@@ -293,57 +322,49 @@ export default defineComponent({
         computing.value = false;
         return;
       }
-      const visit = activePlanVisit.value;
-      const plan = loadedPlan.value;
       const key = questionKey.value;
       const requestedSnapshot = {
         time: input.timeCapacityPerSlot,
         inventory: playerInventory.value,
         goldenEggs: playerGoldenEggs.value,
-        visitIndex: visit?.visitIndex ?? 0,
       };
       const effort = missionFilters.value.effort;
-      const gemBudget = visit ? gemBudgetFor(visit, input.timeCapacityPerSlot) : 0;
       computing.value = true;
       computeError.value = '';
       try {
         const solutions = await optimizerClient().run(input);
-        if (
-          requestGeneration !== generation ||
-          plan !== loadedPlan.value ||
-          key !== questionKey.value ||
-          !inputsValid.value
-        )
-          return;
+        if (requestGeneration !== generation || key !== questionKey.value || !inputsValid.value) return;
         if (solutions === null) {
           computing.value = false;
           return;
         }
         snapshot.value = requestedSnapshot;
         computedResults.value = finalizeSolutions(solutions, input.recipeDag);
-        // Record at the matching request's completion, never via a watcher of live UI state.
-        if (visit) {
-          const solution = computedResults.value[0];
-          if (solution) recordSolvedVisit(projectSolvedVisit({ visit, solution, effort, gemBudget }));
-          else clearSolvedVisit(visit.visitId);
-        }
+        const first = computedResults.value[0];
+        noAnswerMessage.value = first ? (noAnswerReason(input, first, effort) ?? '') : '';
       } catch (err) {
         if (requestGeneration !== generation) return;
         computeError.value = err instanceof Error ? err.message : String(err);
+        noAnswerMessage.value = '';
         computedResults.value = [];
         snapshot.value = null;
-        if (visit) clearSolvedVisit(visit.visitId);
       } finally {
         if (requestGeneration === generation) computing.value = false;
       }
     }
 
     watch(
-      [questionKey, () => loadedPlan.value],
+      [questionKey, loadingPlayer],
       () => {
         ++generation; // Retire even a running request before the debounced replacement starts.
         clearTimeout(debounceTimer);
         computeError.value = '';
+        noAnswerMessage.value = '';
+        // Keep what is shown until the save arrives; the watcher fires again when it has.
+        if (loadingPlayer.value) {
+          computing.value = false;
+          return;
+        }
         computing.value = inputsValid.value;
         if (computing.value) debounceTimer = setTimeout(runCompute, 250);
         else {
@@ -359,6 +380,30 @@ export default defineComponent({
       clearTimeout(debounceTimer);
       client?.terminate();
     });
+
+    // Why `solution` launches nothing, naming the limit that emptied it, or null when it launches something.
+    function noAnswerReason(
+      input: OptimizerRequestInput,
+      solution: OptimizerSolution,
+      effort: EffortLevel
+    ): string | null {
+      if (input.desiredArtifactNodeIds.length === 0) return 'Pick at least one target artifact to plan for.';
+      if (solution.choiceHistory.some(run => run.numShipsLaunched > 0)) return null;
+      const time = input.timeCapacityPerSlot;
+      const floor = EFFORT_LAUNCH_PERIOD_SECONDS[effort];
+      if (floor > time) {
+        return `Nothing launches: at ${effort} effort each launch holds a slot for at least ${formatDuration(floor, true)}, longer than the ${formatDuration(time, true)} time budget. Raise the effort or the time budget.`;
+      }
+      const fitting = input.options.filter(o => o.actualTime <= time);
+      if (fitting.length === 0) {
+        return `Nothing launches: no mission fits in the ${formatDuration(time, true)} time budget.`;
+      }
+      const cap = input.gemBudget;
+      if (cap !== undefined && !fitting.some(o => o.cost <= cap)) {
+        return `Nothing launches: no ship costs ${formatBudgetValue(cap)} gems or less, the total gem budget. Raise the gem budget or remove the limit.`;
+      }
+      return 'Nothing launches: no mission within these budgets improves the odds for the chosen targets.';
+    }
 
     function artifactDisplay(nodeId: string): { name: string; iconUrl: string } {
       const props = getArtifactTierPropsFromId(nodeId);
@@ -393,6 +438,9 @@ export default defineComponent({
       invalidBudgetMessage,
       computing,
       computeError,
+      noAnswerMessage,
+      loadingPlayer,
+      playerLoadError,
       playerId,
       submitPlayerId,
       playerInventory,

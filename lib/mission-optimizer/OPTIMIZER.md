@@ -1,6 +1,7 @@
 # The Path of Virtue mission optimizer
 
-Given a set of budgets and game state (player's ships, a fuel budget, a per-slot time horizon, etc.), the optimizer
+Given a set of budgets and game state (player's ships, a fuel budget, a per-slot time horizon, an optional total
+gem budget for every launch in the plan, etc.), the optimizer
 picks integer counts of each launch option so as to maximize the chance of ending
 up with a legendary of **every** artifact the player selected.
 
@@ -13,7 +14,8 @@ score(T) = Q_T \cdot crafts_T + \lambda_T
 $$
 
 $crafts_T$ is how many copies of `T` the player's inventory merged with the dropped
-items from the optimizer's selected missions supports crafting, $\lambda_T$ is `T`'s
+items from the optimizer's selected missions supports crafting (always 0 for a leaf
+target: it has no recipe, so its figure is drop-only), $\lambda_T$ is `T`'s
 expected direct legendary drop count, and $Q_T = -\log(1 - p_{CraftLegendary_T})$ is
 what one craft is worth. The search maximizes
 
@@ -59,9 +61,14 @@ plan's drop rates. If you change anything about the tangent grid, this is the
 property to preserve: an over-estimate reorders candidates slightly, whereas
 letting the approximation leak into a reported figure would make the tool lie.
 
+With more than one target, a few refinement rounds then add a tangent at the
+incumbent wherever the envelope overstates it by enough to matter, and keep the best
+judged plan (`SPEC.md` section 5).
+
 ## Search structure
 
-`optimizeFull` states the whole problem as one MILP and hands it to HiGHS. The model,
+`optimizeFull` states the whole problem as one MILP and hands it to HiGHS. A solve
+HiGHS fails twice is an error to the caller, never an empty plan. The model,
 the outer approximation and HiGHS's own numeric traps are in
 `lib/mission-optimizer/solver/SPEC.md`; the judge's simplex has a separate set, in the header of
 `lib/mission-optimizer/solver/simplex.ts`. What follows is only what a reader of this file needs.
@@ -85,6 +92,10 @@ budget re-approximates the objective rather than merely enlarging the feasible
 set. How much of the observed violation each mechanism accounts for is open, and
 the A1/A2 monotonicity invariants are not theorems even at proven optimality until
 it is settled.
+
+**Menu inputs.** An option whose `actualTime` is NaN because the launch period was NaN keeps its
+raw duration: a NaN period imposes no floor. An option with no finite raw duration is
+still dropped, and a target with no recorded drops makes no option at all.
 
 ## The worker boundary
 
@@ -112,7 +123,9 @@ fields on the way out and rebuilt on the way in.
 the newest one's result is delivered — with auto-compute on, a burst of input
 changes queues several solves and every result but the last describes settings
 the user has already moved past. A superseded or torn-down request resolves with
-`null`, which callers read as "no result is coming, leave state alone".
+`null`, which callers read as "no result is coming, leave state alone". A request
+whose `postMessage` throws (for example a `DataCloneError`) is removed from the
+pending map and rejects with that error, since no reply can ever settle it.
 
 The request carries the problem and nothing else; the search budget is fixed at
 compile time in `DEFAULT_TUNING`, as a node count rather than a wall clock, so the
@@ -124,7 +137,9 @@ A target's `legendaryCraftProbability` depends on how many times the player has
 already crafted it. With a save loaded each target uses **its own** crafted count;
 a manual override applies to **every** target. `buildRecipeDag` implements this by
 treating an undefined `previousCraftsOverride` as "read per-target". The override
-feeds `legendaryCraftProbability` only — pricing always reads the real counts.
+feeds `legendaryCraftProbability` only — pricing always reads the real counts. A tier
+with no legendary effect (a T1, or a tier a legacy link can still name) gets a
+`legendaryCraftProbability` of 0 instead of throwing.
 
 `computeOwnedStock` counts the player's stock across all rarities, because each
 can be demoted to common. This is "how many copies you can feed a recipe",
@@ -179,6 +194,15 @@ per-node `goldenEggCost` in a craft-chain tree prices that same pooled quantity
 and takes the target's demand-weighted share. Under a linear price, the two orders
 agree, so the split decides which target carries a shared node's bill, not how
 large it is.
+
+## Gem budget
+
+`OptimizeArgs.gemBudget` is the plan's **total** gem budget: every launch together costs
+at most that many gems. It reaches the MILP's `gem` row and the judge
+(`solver/SPEC.md` section 19). There is no separate per-ship ceiling: a ship dearer than
+the whole budget cannot be launched even once, so the total already excludes it. The
+artifact explorer sends what the player typed; the ascension planner sends what the visit
+earns over its time (`gemBudgetFor`, `plan/read.ts`). "Unlimited" sends no budget.
 
 ## Sleep
 
@@ -235,12 +259,10 @@ missing. Four things downstream read the plan differently because of it:
   air at bedtime is shown (a green or an indigo dot), not for how many nights,
   so lines split by that and the same mission can appear in both lists. Each
   list is sorted doubled before 1x, then by ship, duration and target.
-- _The export._ The humility missions file folds a mission's daytime and
-  overnight launches into one line (`launchTotals` with `byOvernight: false`), as it folds any two entries of one mission.
-  `makespanSeconds` is the wall-clock makespan above, `effort` is the cadence
-  while awake, and the visit carries `sleepSeconds` when the plan had a sleep
-  window. The ascension planner reads `makespanSeconds` as how long to wait the
-  visit out and does not read the other two.
+- _Staging._ What the ascension planner stages (`projectSolvedVisit`, `plan/write.ts`)
+  folds a mission's daytime and overnight launches into one line (`launchTotals` with
+  `byOvernight: false`), as it folds any two entries of one mission. `makespanSeconds`
+  is the wall-clock makespan above, which the planner waits the visit out for.
 
 `sleep.ts` is not shared with the arena, which keeps its own copy of the variant
 rule (`tests/arena/sleep.ts`); `tests/unit/sleep.spec.ts` holds the two to the
@@ -276,10 +298,10 @@ window, as the game doubles it: the layout flies doubled any 1x launch it finds
 there, and the solver's verifier holds both directions (`solver/SPEC.md`
 section 16). Every view folds `event` and `overhang`, which the
 player flies alike, and keeps a doubled launch apart from the same mission at
-1x: the totals and the legendary sources badge it, and the humility missions
-file writes it on its own line marked `doubled: true` (absent otherwise, so a
-file without an event is unchanged). The ascension planner carries the marker
-onto the staged launch's entry; it does not model what a mission brings home.
+1x: the totals and the legendary sources badge it, and `projectSolvedVisit`
+gives it a line of its own marked `doubled: true` (absent otherwise). The
+ascension planner carries the marker onto the staged launch's entry; it does not
+model what a mission brings home.
 
 **With sleep.** Both may be set at once. The window is then wall-clock time
 from now, nights included, and the player is taken to be at the start of a
@@ -315,8 +337,7 @@ The solver re-times every calendar on the pad and verifies it there
 (`solver/SPEC.md` section 18), so every launch time a view shows keeps it, the
 timeline, slot loads and nights included, read off the calendar as before. The
 player stays up for the launches the pad sends back to back from T+0, which can
-run past bedtime. The solution carries `fuelingRate`, and so does the humility
-missions file (absent without one; the ascension planner does not read it).
+run past bedtime. The solution carries `fuelingRate`.
 
 ## Module boundaries that are load-bearing
 

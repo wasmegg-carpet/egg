@@ -2,7 +2,7 @@
   <DataTable
     v-model:filters="filters"
     v-model:expanded-rows="expandedRows"
-    :value="contracts"
+    :value="tableContracts"
     table-class="min-w-full"
     responsive-layout="scroll"
     data-key="uniqueKey"
@@ -55,7 +55,7 @@
 
     <Column :expander="true" header-class="pl-2 py-2" body-class="pl-2 py-1" />
     <Column
-      field="egg"
+      field="eggSortKey"
       header=""
       :sortable="true"
       header-class="pl-4 pr-1 py-2 whitespace-nowrap text-xs font-medium text-gray-500 dark:text-gray-200 focus:outline-none"
@@ -387,7 +387,7 @@ import Column from 'primevue/column';
 import { FilterMatchMode } from 'primevue/api';
 import dayjs from 'dayjs';
 
-import { Contract, eggIconPath, formatDuration, formatEIValue, parseSeasonId } from '@/lib';
+import { Contract, ei, eggIconPath, eggName, formatDuration, formatEIValue, parseSeasonId } from '@/lib';
 import { eggTooltip } from '@/utils';
 import BaseInput from 'ui/components/BaseInput.vue';
 import BaseIcon from 'ui/components/BaseIcon.vue';
@@ -416,6 +416,12 @@ export default defineComponent({
   emits: ['update:rowsPerPage'],
   setup(props, { emit }) {
     const { contracts } = toRefs(props);
+    const tableContracts = computed(() =>
+      contracts.value.map(contract => ({
+        ...contract,
+        eggSortKey: eggName(contract.egg ?? ei.Egg.UNKNOWN, contract.customEggId),
+      }))
+    );
     const themeStore = useThemeStore();
     const coopselectorStore = useCoopSelectorStore();
 
@@ -497,6 +503,7 @@ export default defineComponent({
 
     return {
       darkThemeOn,
+      tableContracts,
       columnHeaderClasses,
       columnHeaderClassesCentered: `${columnHeaderClasses} text-center Column__Header--center`,
       columnHeaderNarrowClassesCentered: `${columnHeaderNarrowClasses} text-center Column__Header--center`,

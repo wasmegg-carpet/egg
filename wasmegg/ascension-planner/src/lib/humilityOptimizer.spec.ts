@@ -1,5 +1,5 @@
-// The inline optimizer reads its visit off the live plan with the explorer's own reader, so this runs
-// against the plan fixture the two apps already share. See the README beside it.
+// The inline optimizer reads its visit off the live plan with the shared reader, so this runs against the plan
+// fixture that reader is tested on. See the README beside it.
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { ei, fuelTankSizes } from 'lib';
 
 import type { Action } from '@/types';
-import { currentHumilityVisit, durationSeconds } from './humilityOptimizer';
+import { currentHumilityVisit, durationSeconds, gemBudgetToAsk } from './humilityOptimizer';
 import { humilitySourceTag } from './humilityMissionsStage';
 
 const FIXTURES = new URL('../../../artifact-explorer/tests/fixtures/', import.meta.url).pathname;
@@ -15,10 +15,9 @@ const plan = () =>
   (JSON.parse(readFileSync(FIXTURES + 'ascension-plan.json', 'utf8')) as { actions: Action[] }).actions;
 
 const EPIC_RESEARCH = { afx_mission_time: 55, afx_mission_capacity: 8 };
-const CLOCK = { ascensionDate: '2026-03-01', ascensionTime: '12:00', ascensionTimezone: 'UTC' };
 
 const read = (actions: Action[], insertBefore = actions.length) =>
-  currentHumilityVisit(actions, actions.slice(0, insertBefore), EPIC_RESEARCH, CLOCK);
+  currentHumilityVisit(actions, actions.slice(0, insertBefore), EPIC_RESEARCH);
 
 // A launch placed at the end of the plan's first visit, burning 100T of Curiosity.
 function withLaunch(sourceTag?: string): Action[] {
@@ -138,6 +137,53 @@ describe('what staging already did to the tank', () => {
     const current = read([start, arrival, wait, launch, later]);
     expect(current?.visit.fuelByEgg.get(ei.Egg.CURIOSITY)).toBe(100e12);
     expect(current?.tankFree).toBe(fuelTankSizes[6] - 100e12);
+  });
+});
+
+describe('fuel stored for a later visit', () => {
+  it('is not this visit’s to burn, and still takes up room in the tank', () => {
+    const actions = plan();
+    // The second visit's staging stored 150T of Curiosity before the first one arrives.
+    const store = after(actions[0], 'store_later', 'store_fuel', {}, humilitySourceTag('shift_e5e5e5e'));
+    (store as unknown as { payload: unknown }).payload = { egg: 'curiosity', amount: 150e12, timeSeconds: 0 };
+    const staged = [actions[0], store, ...actions.slice(1)];
+    const before = read(actions, 3)!;
+    const current = read(staged, 4)!;
+    expect(before.visit.fuelByEgg.get(ei.Egg.CURIOSITY)).toBe(450e12);
+    expect(current.visit.fuelByEgg.get(ei.Egg.CURIOSITY)).toBe(300e12);
+    expect(current.tankFree).toBe(before.tankFree);
+    // The later visit does count on it.
+    expect(read(staged)?.visit.visitId).toBe('shift_e5e5e5e');
+  });
+});
+
+describe('the gem budget put to the optimizer', () => {
+  const answered = { gemBudget: 100, gemCost: 60, earned: 100 };
+
+  it('is what the visit earns when nothing has been answered', () => {
+    expect(gemBudgetToAsk(80)).toBe(80);
+  });
+
+  it("stays the answer's while the earnings move a little", () => {
+    expect(gemBudgetToAsk(101, answered)).toBe(100);
+    expect(gemBudgetToAsk(99, { ...answered, gemCost: 100 })).toBe(100);
+  });
+
+  it('stays while the visit still earns what the answer costs: a smaller budget it fits in has no better plan', () => {
+    expect(gemBudgetToAsk(60, answered)).toBe(100);
+    expect(gemBudgetToAsk(59, answered)).toBe(59);
+  });
+
+  it('follows earnings that have grown enough to buy more', () => {
+    expect(gemBudgetToAsk(103, answered)).toBe(103);
+  });
+
+  it('stays through what staging the answer did to the earnings, and follows them from there', () => {
+    for (const earned of [200, 50]) {
+      const staged = { ...answered, earned };
+      expect(gemBudgetToAsk(earned, staged)).toBe(100);
+      expect(gemBudgetToAsk(earned * 1.1, staged)).toBe(earned * 1.1);
+    }
   });
 });
 

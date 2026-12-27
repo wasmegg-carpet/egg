@@ -25,9 +25,10 @@ to it lies on or above it — which is what makes **outer approximation** availa
 hold each target's contribution under a family of its own **tangent cuts**, whose
 lower **envelope** is a piecewise-linear over-estimate of the curve — up to section
 3's flat cuts, which can sit under it by 1e-12 nats — and solve the resulting MILP.
-The grid of tangent points is fixed up front, so there is exactly one MILP per plan
-— though a solve makes `T + 1` calls into HiGHS, one continuous scale LP per target
-(section 4) and then the MILP.
+The grid of tangent points is fixed up front, and with more than one target refined
+at the plan it finds for a few rounds more (section 5). So a solve makes at least
+`T + 1` calls into HiGHS, one continuous scale LP per target (section 4) and then the
+MILP.
 
 Four more terms the sections below use without reintroducing them. A **vertex** is
 a corner of a feasible set, where a simplex optimum always sits. A **reduced cost**
@@ -55,10 +56,33 @@ carry nothing useful, and merges exact duplicates into groups under a numeric
 canonical key. Together these make the result independent of the order the user
 clicked buttons.
 
+The key is what the model reads: fuel per axis, gems per launch as a fraction of the
+total gem budget (0 for every option when there is none, section 19), the slot
+fraction, and what the sections below add. A merged group launches its **cheapest
+member**, `members[0]`: lowest gem cost, then fewest budgeted seconds, then lowest raw
+duration, then lowest index. So two ships that differ only in price put the plan on
+the cheaper one (SOL-14), and two that differ only in raw duration under the same
+launch-period floor report the same running time whichever order they arrive in
+(SOL-15). The group's seconds and cap are its representative's, so the time a plan is
+optimized under is the time of the launch it exports (SOL-25), and the count it may fly
+is the one that launch's own price and duration allow: two raw costs an ulp apart can
+share a fraction and still floor to different caps.
+
+Three inputs are malformed rather than free, and are read that way:
+
+- A craftable with no ingredient (no child with a positive quantity) is not crafted
+  at all. Its craft column would be bounded by nothing, making the scale LP and the
+  judge's craft LP unbounded (SOL-13). It is scored on its drops alone.
+- Under a craft budget, a craftable whose unit price is missing, negative or
+  non-finite is likewise not crafted (SOL-18). An explicit price of 0 is a free
+  craft and stays one.
+- With per-egg fuel axes, an option that burns an egg the list does not name is
+  dropped: an egg with no budget is an egg the player has none of (SOL-19).
+
 ### Dominance
 
 `pruneDominated` then drops a group when another can stand in for it launch for
-launch: no more fuel, no more seconds, and at least as much of every item the
+launch: no more fuel, gems or seconds, and at least as much of every item the
 conservation rows read and of every target's legendary drops. What it buys is
 columns: an integer total column plus a nonzero in every row it touches, and the
 `slots` class columns of section 2 when it was the last group of its duration.
@@ -104,12 +128,15 @@ Crafts stay continuous deliberately: the judge re-optimises the craft split as a
 LP for whatever allocation it is handed, so integralising crafts here would
 optimise a different objective from the one being graded.
 
-Mission columns are capped by fuel and by time, and by nothing else: a `LaunchOption`
-carries no launch limit of its own. `UNBOUNDED_PER_SLOT` and `UNBOUNDED_GROUP` stand in
-when neither budget gives a bound at all (a
-zero fraction); their values are arbitrary above the point where they stop
-binding, and only finiteness matters, since an unbounded integer column gives
-branch-and-bound nothing to branch on.
+Mission columns are capped by fuel, gems and time, and by nothing else: a
+`LaunchOption` carries no launch limit of its own. `UNBOUNDED_PER_SLOT` and
+`UNBOUNDED_GROUP` stand in when no budget gives a bound at all (a zero fraction), since
+an unbounded integer column gives branch-and-bound nothing to branch on.
+`UNBOUNDED_PER_SLOT` also binds a mission so short against a horizon so long that a slot
+could fly over a million of them. That one is a limit on what a plan can be, on
+purpose: every plan carries a calendar listing each launch (section 12), and fifty
+million of them (ten-minute missions over three centuries) ran the process out of
+memory when the bound was lifted (SOL-24).
 
 `craftUpperBounds` propagates intervals over the recipe. It counts every group at
 the maximum it could reach with the whole tank and every slot to itself, and gives
@@ -142,6 +169,8 @@ Slot rows are in raw seconds, not normalized: HiGHS accepts an integer solution
 violating a row by up to `mip_feasibility_tolerance`, which is absolute on row
 activity, so a normalized row would license overfilling a slot by that fraction of
 the whole horizon — seconds of it on a month-long plan.
+
+`gem` is the total gem budget over every launch, and has a section of its own (19).
 
 `price` is written only when the caller supplies a budget, from the linear per-craft
 prices `computeCraftUnitPrices` (`../optimizer-cost.ts`) derives; that is where the
@@ -178,9 +207,11 @@ options only _then_, so everything governing ingestion (`small_matrix_value`,
 `large_matrix_value`, `infinite_bound`) is set too late and silently does nothing.
 
 So `Rows.end` scales instead; multiplying a row and its bounds by a positive
-constant leaves the feasible set unchanged. A row is scaled only when its smallest
+constant leaves the feasible set unchanged. A row is scaled up only when its smallest
 entry falls below `SAFE_COEFFICIENT = 1e-6`, a thousand times clear of the filter,
-so rows in ordinary magnitudes are left alone.
+and down only when its largest entry is above `SAFE_LARGE_COEFFICIENT`, so rows in
+ordinary magnitudes are left alone. Scaling down is what lets a single large price
+(1e15 golden eggs a craft, SOL-11b) be written at all.
 
 The other end of the window bounds that scaling: HiGHS _rejects_ a model carrying
 an entry above `large_matrix_value` (default 1e15), failing in the reader and
@@ -188,10 +219,11 @@ surfacing as a plan that could not be computed at all. The `score_t` rows are
 where both ends bite at once — `theta_t` runs down to ~1e-13 against a craft
 coefficient as large as `Q_CERTAIN_PROXY` (1e4), a dynamic range of ~1e17 inside
 one row — so normalizing the small side to 1 would put the other at ~2.8e16 and
-make the model unreadable. Hence
+make the model unreadable. Hence, scaling up,
 `Math.max(1, Math.min(1/smallest, SAFE_LARGE_COEFFICIENT/largest))`, where
 `SAFE_LARGE_COEFFICIENT = 1e12` keeps three decades of headroom under the reader's
-limit and the outer `max` stops a row ever being scaled _down_.
+limit; scaling down is the mirror image, never below what keeps the smallest entry at
+`SAFE_COEFFICIENT`.
 
 Tangent cuts are where this bites, and they are the only rows ever observed to leave
 the window. A cut's two entries are `+1` on `z_t` and `-theta_t * g'(s_k)` on
@@ -207,11 +239,14 @@ nats is a factor of two — anywhere in the feasible range, and the flat cut lef
 can sit under `g` by the same amount, a thousandth of the envelope error the grid
 already carries.
 
-No scale fits such a row, so `Rows.end` throws on anything still outside
-`(1e-9, 1e15)` after scaling — for the small end and the large end alike. Handing it
-over instead deletes its smallest terms silently, and a budget row that loses its
-coefficients stops budgeting; a failed solve is the readable outcome, and it is why a
-new row in large units is not unprotected.
+No scale fits a row whose own entries span more than the window, so `Rows.end`
+throws `RowRangeError` on anything still outside `(1e-9, 1e15)` after scaling — for the
+small end and the large end alike. Handing it over instead deletes its smallest terms
+silently, and a budget row that loses its coefficients stops budgeting. Such a row comes
+from the inputs' magnitudes (a fuel axis of 1e21 against a mission costing 1, SOL-11a),
+not from a failed solve, so `solveWith` catches exactly this class and falls back on
+the plans of section 5 that need no MILP instead of failing the call. Every other error
+propagates.
 
 ## 4. Scaling: why `sigma` and not `s`
 
@@ -230,7 +265,8 @@ at `SIGMA_FLOOR`, so on an ordinary grid no tangent coefficient exceeds about
 3's window.
 
 `theta_t <= 0` means no allocation scores that target, so every plan has joint
-probability zero and the empty one is returned directly. A `sigma_t` of exactly
+probability zero and no MILP is written (section 5's fallback still runs, and finds
+nothing). A `sigma_t` of exactly
 zero produces no cut, since there is no tangent at zero — when the model wants to
 abandon a target outright, the deepest existing cut prices that decision, which is
 what makes the grid's floor load-bearing rather than decorative.
@@ -270,7 +306,9 @@ sees the real Infinity; the proxy only steers.
 
 ## 5. The pass
 
-One MILP under a fixed tangent grid, then decode, then judge.
+One MILP under the tangent grid, then decode and judge, then up to
+`REFINE_ROUNDS = 4` refinement rounds when there is more than one target, then a
+fallback that needs no MILP when nothing was found.
 
 The grid is log-spaced in units of theta because `sigma` is "fraction of
 achievable": the thirteen decades the scores span live in theta, which the
@@ -281,11 +319,43 @@ measured; an earlier 1e-5 spent most of its grid where no plan has ever landed.
 The band is conditioned on the instance generator, so a materially different fleet
 or target mix is a reason to re-measure rather than to trust it.
 
-**There used to be a refinement loop here**, adding a cut per target at the MILP's
-own `sigma*` and at the judged score. A placebo round against a row-permutation of
-the identical cut set kept most of its apparent gain, so it was buying a search
-restart rather than a tighter envelope; the same budget spent on nodes buys more.
-Do not re-add it without a placebo arm.
+**Refinement.** After each solve, a target whose envelope value `z_t` sits more than
+`REFINE_TOL = 1e-9` nats above `g` at the incumbent's own `sigma_t` gets a tangent at
+that point, and the MILP is solved again. Every incumbent is judged, and the best
+judged plan is kept, so a round cannot make the answer worse. A round that adds no
+cut stops the loop: its incumbent is priced exactly by the envelope, which makes it
+optimal for the true objective up to the MILP's own gap (Kelley). A target the
+incumbent leaves unscored gets a tangent two decades below the lowest one so far,
+down to 1e-12, since there is no tangent at zero. A point within a relative 1e-5 of
+one already cut is not added again. A single target skips the rounds: its envelope is
+increasing in `sigma` under any grid, so a round cannot move the argmax.
+
+**What a round costs, and when it is not run.** A round is another MILP, as long as
+the first: on three targets with a sleep window, a 2x window and the fueling pad, four
+rounds took a 14-second solve to 49 and returned the same plan, and over fourteen days
+with a sleep window they took 3 seconds to 6.5 for a relative 2e-5 of the joint. With
+either the sleep window or the pad the MILP is a relaxation whose plan the layout then
+trims (sections 10 and 18), by more than the envelope error. So there the rounds stop as
+soon as the envelope overstates the incumbent by at most `REFINE_SLACK_LAID_OUT`, half
+a percent of the joint summed over the targets, which the default grid meets on the
+first solve unless a target is unscored or lands under the grid's floor. Without either,
+the MILP's plan is the plan, and it is refined all the way.
+
+An earlier refinement loop here was removed because a placebo round, the same cut
+set with its rows permuted, kept most of its apparent gain. This one was measured
+against a placebo arm. The arm added a duplicate of an existing grid point each round
+instead of the incumbent's tangent, which changes the model text and leaves the
+envelope unchanged. On the SOL-23 instances (two near-certain targets, theta ~9-16)
+the placebo left every gap where it was, 1.6e-6 to 5.1e-5 nats. The real rounds
+closed all four below 1e-7. The gain is the envelope, not a restart.
+
+**Fallback.** When the search leaves no plan that launches anything (the scale LPs
+gave no usable theta, the model had a row no scale can write, or the incumbent was
+empty or unjudgeable), `singleGroupPlans` tries each group alone, flown as often as its
+own budgets and the slots allow, and keeps the best judged one, laid out like any
+other. This runs even when the empty plan scores finitely on owned inventory alone. With
+a 2x window, section 16's fallback comes first: it solves the problem without the
+window, which has this one behind it.
 
 What comes back is a _judged_ plan, never the MILP's answer on faith: the
 incumbent is scored by `evaluator.ts`, an independent re-derivation of the
@@ -312,10 +382,15 @@ left to find.
 
 ## 6. Decode and certify
 
-Both budgets are rows of the model, so a decoded plan is feasible by construction;
-`fitsBudgets` says so out loud rather than assuming it, re-checking the fuel row
-against the rounded counts and reading the three slot loads straight off the
-MILP's own columns — the packing witness that summing over slots threw away. With
+Every budget is a row of the model, so a decoded plan is feasible by construction;
+`fitsBudgets` says so out loud rather than assuming it. It re-checks the fuel rows and
+the gem budget against the rounded counts (the judge's `exceedsLaunchBudgets`), and
+reads the three slot loads straight off the MILP's own columns — the packing witness
+that summing over slots threw away. The witness is checked against the decoded counts
+too: every class's rounded slot columns must add up to the decoded totals of its
+groups, and stay within the column's cap. Group totals and slot columns round
+independently, so a fractional point can decode into totals its own slot columns do
+not pack (SOL-10). Such an incumbent is dropped. With
 a sleep window it reads each slot's nights off the same columns (section 9), and
 with an event window each slot's `event` seconds and `overhang` launches
 (section 11).
@@ -330,8 +405,8 @@ smaller — but because that is the arena's own packing tolerance
 anything looser certifies plans the arena calls infeasible, an arena C1 hard
 failure.
 
-`FUEL_TOL` is the same figure and not the same argument. Fuel is normalized to a
-budget of 1, so 1e-9 there is _relative_ slack where `SLOT_TOL` is absolute
+`BUDGET_TOL` (`evaluator.ts`) is the same figure and not the same argument. Fuel and
+gems are normalized to a budget of 1, so 1e-9 there is _relative_ slack where `SLOT_TOL` is absolute
 seconds, and the argument from the arena's packer does not carry over — it is
 justified only as float noise against a budget of 1. If fuel ever becomes the
 constraint a plan is rejected on, re-derive this one rather than trusting it.
@@ -389,11 +464,16 @@ under Node and wrong inside a bundled worker; handing it the URL from
 `import wasmUrl from 'highs/runtime?url'` lets Vite emit and fingerprint the file
 like any other asset.
 
-Two properties of the text interface are worth knowing, both silent when got
+Three properties of the text interface are worth knowing, all silent when got
 wrong:
 
 - Options are applied _after_ `Highs_readModel`, so nothing governing ingestion
   takes effect (section 3).
+- A solution is printed to about six significant digits. An integer column of 1234567
+  comes back as 1234570, above its own bound (SAT2-SOL-01). The build has HiGHS's raw
+  writer too, which keeps every digit down to an absolute 1e-13, and `highs.ts` reads
+  its text off stdout, column by column, keeping the printed value below 1e-6, where
+  raw is the coarser of the two.
 - A solution's `Index` field is the column's position _in the LP file_, the order
   the reader first saw it, not the order the model built its columns in. Mapping
   through `Index` type-checks, runs, and reads the wrong columns.
@@ -431,9 +511,16 @@ read out of a throw. So `solveWith` solves once more when HiGHS fails outright
 (status `unknown`, no primal): the same model with `SOLVER_RETRY_OPTIONS`, which
 turns presolve on (`MilpLimits.retry`). That is the other of the two code paths,
 each of which has been seen to survive the other's failure, and it is as
-deterministic as the first; a second failure is the end of the MILP (with a 2x
-window, section 16 still has a plan). Infeasible and unbounded are answers and
-are not retried.
+deterministic as the first. Infeasible and unbounded are answers and are not retried.
+
+**A second throw is an error, not an empty plan.** `highs.ts` reports why a solve threw
+(`MilpSolution.failure`), and when the retry throws too, `solveWith` raises
+`SolverFailure`, which reaches `optimizeFull`'s caller and is shown. Returning the empty
+plan instead recorded a failed solve as a successful answer of no launches (STA-13).
+Two things soften it: a refinement round that fails costs only the refinement, and with
+a 2x window section 16's plan is still tried first. A solve that stopped with neither a
+verdict nor an incumbent, without throwing, is no failure of HiGHS's, and section 5's
+fallback answers it.
 
 ## 9. The night budget
 
@@ -1703,8 +1790,8 @@ the horizon, that is a change to sections 7 to 17's block, for every plan.
 slot loads (`../optimizer-core.ts`, read off the calendar) show launches spaced
 by their fueling with no change of their own. A launch in the start chain past
 bedtime is sent while the player stays up, and `nightsFlown` counts that night
-for it as it does for a T+0 launch. `OptimizerSolution.fuelingRate` and the
-humility missions file carry the rate, absent without one. `layoutStats` is
+for it as it does for a T+0 launch. `OptimizerSolution.fuelingRate`
+carries the rate, absent without one. `layoutStats` is
 reported with the pad even without sleep, since the pad stage can trim, demote
 and promote; `plannedLogJoint` is what the MILP promised.
 
@@ -1738,3 +1825,39 @@ problems, which carry the rate it ignores.
   to 4 to 8 on a few seeds; without a rate it is unchanged (within noise).
 
 `scratchpad/eval/REPORT.md`, "Addendum: the fueling pad", has the full tables.
+
+## 19. The total gem budget
+
+`PlanProblem.gemBudget` caps what **every launch of the plan costs, summed**: `Σ count ×
+cost ≤ gemBudget`. It is not a ceiling on any one ship's price. A ship dearer than the
+whole budget cannot be launched once, so the total already excludes it, and a player
+with the gems for one Atreggies is not handed a plan that launches nine.
+
+It follows section 7's rule. Absent means no limit. NaN, a negative value and `Infinity`
+all normalize to 0, which permits only free launches; "unlimited" is spelled by leaving
+the field out. With a budget present, an option whose `cost` is not a finite
+non-negative number is dropped.
+
+A doubled launch costs what its 1x twin does, once: `cost` rides along on every variant
+of an option, and `sameFlight`, `dominates` and the group key all compare it. So a
+launch the layout moves onto its twin, copy or stand-in (sections 13 and 16) never
+costs more than the one it replaces, and trimming only spends less.
+
+It is held in four places. The MILP carries it as the `gem` row, normalized like fuel:
+one launch of a group draws `cost / gemBudget` of a budget of 1. `fitsBudgets` re-checks
+it on the rounded counts. The judge scores an allocation over it at `-Infinity`, which
+keeps every choice the layout makes by that judge inside it. And `assertVerified` adds
+up the options' own prices before a plan leaves.
+
+**The row and the ingestion window.** The game's ships cost from 1e10 to 4e38 gems. One
+row holding both ends spans 28 decades, against the 24 HiGHS reads (section 3), so on
+an ordinary fleet no scale can write it, and every budget that bought an expensive ship
+would have thrown `RowRangeError` and been answered by section 5's one-ship fallback.
+But a ship that much cheaper than the budget cannot spend a visible part of it.
+`gemCoefficients` writes as free the cheapest groups that, all flown to their caps, draw
+at most `NEGLIGIBLE_GEM_LOAD = 1e-12` of the budget between them: a thousandth of the
+tolerance the plan is then held to with every ship counted. What is left spans some 18
+decades for a plan of a thousand launches a slot, which scaling fits.
+
+The row is left out altogether when every group flown to its column cap still fits
+(`gemCapIsSlack`): it then bounds nothing.

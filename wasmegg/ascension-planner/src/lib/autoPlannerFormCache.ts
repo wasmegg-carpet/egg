@@ -22,6 +22,8 @@ export interface AutoPlannerScheduleCache {
   startTimeOverride?: boolean;
   targetTE: string;
   deferForEarningsMode?: boolean;
+  /** Absent in caches written before the toggle existed — treated as on. */
+  researchInstructions?: boolean;
 }
 
 export function loadAutoPlannerSchedule(): Partial<AutoPlannerScheduleCache> | null {

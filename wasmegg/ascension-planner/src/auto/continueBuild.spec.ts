@@ -82,6 +82,9 @@ describe('runContinueBuild', () => {
 
     expect(continued.summary.continueFromStep).toBe('C1');
     expect(continued.summary.strategyLabel).toMatch(/^Continue from C1, \d-sale build$/);
+    // The gear already on, recorded as the earnings set: bookkeeping, hidden from the shift list.
+    const internal = continued.actions.filter(a => a.internal);
+    expect(internal.map(a => a.type)).toEqual(['update_artifact_set', 'equip_artifact_set']);
     expect(continued.actions[0].type).toBe('start_ascension');
     expect(continued.summary.endTE).toBe(TARGET);
     expect(continued.summary.endTime).toBeCloseTo(regular.summary.endTime, -1);

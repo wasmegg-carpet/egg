@@ -15,11 +15,16 @@ export const waitForTimeExecutor: PayloadExecutor<WaitForTimePayload> = {
     return 0;
   },
 
-  getDisplayName(_payload: WaitForTimePayload): string {
-    return 'Wait for Time';
+  getDisplayName(payload: WaitForTimePayload): string {
+    return payload.availability ? 'Wait for Availability' : 'Wait for Time';
   },
 
   getEffectDescription(payload: WaitForTimePayload): string {
+    const hold = payload.availability;
+    if (hold) {
+      const why = hold.date ? `blackout date ${hold.date}` : hold.need === 'all' ? 'outside your available hours' : 'during your unavailable hours';
+      return `Held ${formatDuration(payload.totalTimeSeconds)} — ${why}`;
+    }
     return `Wait period — ${formatDuration(payload.totalTimeSeconds)}`;
   },
 };

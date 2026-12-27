@@ -27,6 +27,7 @@ import { calculateArtifactModifiers } from '../../../lib/artifacts';
 import { computeSnapshot } from 'lib/planners/engine/compute';
 import { applyAction, boostTransitionsFrom } from '../../../engine/apply';
 import { advanceTimeWithBoundaries } from './advanceTime';
+import { holdBuildPhase, landingDelay } from './availability';
 import { isResearchSaleActive, getNextSaleStart, getNextSaleEnd } from 'lib/planners/events';
 import { buildQuickBuyNotePayload, buildMilestoneNotePayload } from 'lib/planners/actions/notes';
 import { runWithEarningsEventDeferral } from './earningsEventDeferral';
@@ -105,6 +106,7 @@ export function createMilestoneShiftHelpers(
    * comment for why this needs to be the exact same check the manual side uses rather than a second
    * independent one.
    */
+  let holdDepth = 0;
   const buyResearch = (researchId: string, timeLimit: number, checkRoiGate = false): boolean => {
     const research = getResearchById(researchId);
     if (!research) return false;
@@ -157,9 +159,29 @@ export function createMilestoneShiftHelpers(
     }
 
     const timeToSave = purchase.waitSeconds;
-    if (elapsedSeconds + timeToSave > timeLimit) return false;
+    // With an availability schedule, the purchase lands at the first available moment after saving
+    // up (`landingDelay`), and that is what has to fit the budget. Exactly `timeToSave` without one.
+    const landing = landingDelay(context, absTime, timeToSave);
+    if (elapsedSeconds + landing > timeLimit) return false;
 
     advanceTime(timeToSave);
+
+    if (landing > timeToSave) {
+      // Held for the schedule: wait it out, then price again from there — a sale or boost may have
+      // started or ended meanwhile, and the bank has grown.
+      const held = holdBuildPhase(currentState, actions, elapsedSeconds, context, 'build', 'all', getAbsTime());
+      currentState = held.currentState;
+      elapsedSeconds = held.elapsedSeconds;
+      // A hold always ends on an available moment, so the retry can be held again only by a new
+      // wait to save up; the depth guard is a backstop against float residue looping forever.
+      if (holdDepth >= 8) return false;
+      holdDepth++;
+      try {
+        return buyResearch(researchId, timeLimit, checkRoiGate);
+      } finally {
+        holdDepth--;
+      }
+    }
 
     const action = createSimAction(
       'buy_research',

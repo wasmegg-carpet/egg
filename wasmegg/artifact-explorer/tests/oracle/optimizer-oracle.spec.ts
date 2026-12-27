@@ -39,7 +39,6 @@ async function runOptimizer(inst: OracleInstance): Promise<OptimizerSolution> {
     timeCapacityPerSlot: inst.timeCapacityPerSlot,
     ownedStock: inst.ownedStock,
     craftBudget: inst.craftBudget,
-    maximumCost: Infinity,
   });
 }
 
@@ -86,7 +85,6 @@ async function solverPricesAllocation(inst: OracleInstance, allocation: number[]
     timeCapacityPerSlot: 1,
     ownedStock: inst.ownedStock,
     craftBudget: inst.craftBudget,
-    maximumCost: Infinity,
   });
   return solution.jointProbability;
 }

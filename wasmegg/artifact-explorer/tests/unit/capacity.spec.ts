@@ -185,7 +185,6 @@ describe('optimizeFull with an event window', () => {
     desiredArtifactNodeIds: ['A'],
     fuelCapacity: 1e6,
     timeCapacityPerSlot: 100,
-    maximumCost: Infinity,
     ownedStock: new Map<string, number>(),
   });
 

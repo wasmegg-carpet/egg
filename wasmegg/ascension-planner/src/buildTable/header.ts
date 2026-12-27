@@ -8,6 +8,7 @@ import type { SimulationContext } from '@/auto/types';
 import { getArtifact } from '@/lib/artifacts/data';
 import { REFERENCE_WEEK } from './cell';
 import { maxedContext } from './maxedAccount';
+import { isTableAvailability } from './availability';
 
 export interface TableGear {
   /** The earnings set's artifact ids, as built. */
@@ -70,6 +71,7 @@ const KNOWN_KEYS = new Set([
   'simChange',
   'colleggtibles',
   'k3',
+  'availability',
 ]);
 
 /** Keys a header from before them lacks: without them a file can't say what it was built with. */
@@ -93,14 +95,26 @@ export function tableHeaderWarnings(header: Record<string, unknown>): string[] {
     warnings.push('The header says deferForEarnings: false. Only silo-mode tables should have that key (silo mode was off).');
   if (header.referenceWeek !== undefined && header.referenceWeek !== REFERENCE_WEEK)
     warnings.push(`Simulated from reference week ${header.referenceWeek}, not ${REFERENCE_WEEK}.`);
+  if (header.availability !== undefined && !isTableAvailability(header.availability))
+    warnings.push("The header's availability schedule isn't 168 hours of 0, 1 and 2.");
   if (typeof header.simVersion === 'string' && header.simVersion.endsWith('-dirty'))
     warnings.push(`Built from uncommitted simulator code (${header.simVersion}).`);
 
   const expected = tableGear(maxedContext());
   if (Array.isArray(header.earnings) && !sameIds(header.earnings, expected.earnings))
     warnings.push(`Earnings set is ${labels(header.earnings)}, not the maxed ${labels(expected.earnings)}.`);
-  if (header.stones !== undefined && !sameStones(header.stones, expected.stones))
-    warnings.push(`Stones are ${stonesText(header.stones)}, not ${stonesText(expected.stones)}.`);
+  // Tachyon and quantum may be a save's own (buildTable/stones.ts): Chain Finder compares those itself.
+  const earningsStones = (stones: unknown) =>
+    stones && typeof stones === 'object'
+      ? Object.fromEntries(Object.entries(stones).filter(([id]) => /^(lunar|shell)-stone-/.test(id)))
+      : stones;
+  if (
+    header.stones !== undefined &&
+    !sameStones(earningsStones(header.stones), earningsStones(expected.stones) as Record<string, number>)
+  )
+    warnings.push(
+      `Lunar and shell stones are ${stonesText(earningsStones(header.stones))}, not ${stonesText(earningsStones(expected.stones))}.`
+    );
   if (Array.isArray(header.delivery)) {
     const unknownIds = header.delivery.filter(id => !getArtifact(String(id)));
     if (unknownIds.length) warnings.push(`Unknown delivery artifact ids: ${unknownIds.join(', ')}.`);

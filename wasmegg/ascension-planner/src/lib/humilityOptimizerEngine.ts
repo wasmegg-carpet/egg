@@ -1,7 +1,6 @@
 // The heavy half of the inline mission optimizer: it states the visit as the optimizer's problem. Importing
 // this module pulls in the loot dataset, so it is only ever reached through the lazily loaded optimizer panel.
-// The questions it asks are the ones the artifact explorer asks for a plan visit, built from the same shared
-// functions.
+// It asks as the artifact explorer does, through the same shared functions.
 
 import { fuelTankSizes, getCraftingLevelFromXp, type ShipsConfig } from 'lib';
 import { buildRecipeDag, computeCraftUnitPrices, computeOwnedStock } from 'lib/mission-optimizer';
@@ -18,15 +17,19 @@ import { durationSeconds, type OptimizerVisitSettings } from './humilityOptimize
 export interface OptimizerRequest {
   input: OptimizerRequestInput;
   timeSeconds: number;
-  /** The per-ship price the visit's earnings can pay for, whether or not it is being enforced. */
+  /** What the visit earns for all its ships together, whether or not it is being enforced. */
   gemBudget: number;
 }
 
-/** The solve for one visit, or null while its settings do not yet pose one (an event "time left" that is not a duration included). */
+/**
+ * The solve for one visit, or null while its settings do not yet pose one (an event "time left" that is not a duration
+ * included). `gemBudget` is what the visit's ships may cost together, by default what it earns over the time asked.
+ */
 export function buildRequest(
   visit: HumilityVisit,
   settings: OptimizerVisitSettings,
-  player: PlayerData
+  player: PlayerData,
+  gemBudget = gemBudgetFor(visit, durationSeconds(settings.duration))
 ): OptimizerRequest | null {
   const timeSeconds = durationSeconds(settings.duration);
   const schedule = scheduleArgsOf(settings);
@@ -41,7 +44,6 @@ export function buildRequest(
   };
   const craftingLevel = getCraftingLevelFromXp(player.totalCraftingXp).level;
   const recipeDag = buildRecipeDag(settings.targetIds, craftingLevel, player.inventory);
-  const gemBudget = gemBudgetFor(visit, timeSeconds);
 
   return {
     timeSeconds,
@@ -59,7 +61,8 @@ export function buildRequest(
       // Sleep and the event window, each absent when off, as the explorer asks them.
       ...schedule,
       ownedStock: computeOwnedStock(player.inventory, settings.targetIds, recipeDag),
-      maximumCost: settings.gemLimit === 'plan' ? gemBudget : undefined,
+      // Absent means no cap on what the launches cost.
+      gemBudget: settings.gemLimit === 'plan' ? gemBudget : undefined,
       craftBudget: settings.capCrafting
         ? { capacity: player.goldenEggs, unitPrices: computeCraftUnitPrices(recipeDag, player.inventory) }
         : undefined,

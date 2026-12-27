@@ -64,7 +64,6 @@ async function runNested(ownedStock: Map<string, number>, targets = ['A', 'B']) 
     fuelCapacity: 1000,
     timeCapacityPerSlot: 100, // per slot, so C arrives at a fixed rate the tests read back
     ownedStock,
-    maximumCost: Infinity,
   });
 }
 

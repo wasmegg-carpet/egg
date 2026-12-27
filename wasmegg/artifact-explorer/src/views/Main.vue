@@ -3,7 +3,6 @@
   <mission-selector :key="route.path" v-model="selectedMissionId" class="my-4" />
   <artifact-selector :key="route.path" v-model="selectedArtifactId" class="my-4" />
   <tank-artifact-selector v-model="selectedTankArtifactIds" class="my-4" />
-  <p class="my-4 text-sm text-gray-500">For a Humility cycle, select targets and load an ascension plan.</p>
   <router-view name="mission" />
   <div class="my-4 text-xs text-red-900">
     <p class="font-medium">Artifact notes:</p>
@@ -23,8 +22,7 @@ import { computed, defineComponent, PropType, ref, toRefs, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { parseKnownTankIds } from '@/lib/filter';
-import { offPlanTankTargets } from '@/store';
-import { activePlanVisit, activeVisitSettings, setVisitTargets } from '@/store/plan';
+import { tankTargets } from '@/store';
 import SpoilerAlert from '@/components/SpoilerAlert.vue';
 import ArtifactGrid from '@/components/ArtifactGrid.vue';
 import ArtifactSelector from '@/components/ArtifactSelector.vue';
@@ -86,13 +84,11 @@ export default defineComponent({
       }
     });
 
-    // Edit the active visit's targets, or the standalone selection. Changes do not navigate.
+    // The tank selection lives in the store. Changes do not navigate.
     const selectedTankArtifactIds = computed<string[]>({
-      get: () => activeVisitSettings.value?.targetIds ?? offPlanTankTargets.value,
+      get: () => tankTargets.value,
       set: ids => {
-        const visit = activePlanVisit.value;
-        if (visit) setVisitTargets(visit.visitId, ids);
-        else offPlanTankTargets.value = [...ids];
+        tankTargets.value = [...ids];
       },
     });
 

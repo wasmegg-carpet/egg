@@ -1,5 +1,5 @@
 import type { EngineState, SimulationContext, ShiftResult } from '../types';
-import { applyShiftIfNeeded } from './helpers/actionHelpers';
+import { holdThenShiftIfNeeded, wallBudget } from './helpers/availability';
 import { runHabPurchasePlan } from './helpers/habs';
 import { CHICKEN_UNIVERSE_ID } from 'lib/planners/calculations/plannerHabPurchasePlan';
 
@@ -25,12 +25,12 @@ export function runI1(
   context: SimulationContext,
   timeLimit: number = I1_TIME_LIMIT_SECONDS
 ): ShiftResult {
-  const { state, actions: shiftActions } = applyShiftIfNeeded(startState, context, 'integrity');
-  const plan = runHabPurchasePlan(state, context, timeLimit);
+  const { state, actions: shiftActions, elapsedSeconds: heldSeconds } = holdThenShiftIfNeeded(startState, context, 'integrity');
+  const plan = runHabPurchasePlan(state, context, wallBudget(state, context, timeLimit));
 
   return {
     actions: [...shiftActions, ...plan.actions],
-    elapsedSeconds: plan.elapsedSeconds,
+    elapsedSeconds: heldSeconds + plan.elapsedSeconds,
     endState: plan.endState,
   };
 }

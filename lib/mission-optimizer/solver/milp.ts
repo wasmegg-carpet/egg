@@ -284,6 +284,15 @@ function scaleBound(bound: number, scale: number): number {
   return scaled;
 }
 
+// A row whose own coefficients span more than HiGHS's ingestion window. No scale can write it, so the
+// model is not built; `solve.ts` catches exactly this class and falls back to its MILP-free plan.
+export class RowRangeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RowRangeError';
+  }
+}
+
 class Rows {
   private readonly names: string[] = [];
   private readonly offsets: number[] = [];
@@ -326,15 +335,22 @@ class Rows {
     if (entries.length === 0) return;
     entries.sort((a, b) => a[0] - b[0]);
 
+    // Up when the smallest entry is under the safe floor, down when the largest is over the safe ceiling:
+    // either way the row's bounds are scaled with it, so the constraint is the same one.
     const headroom = largest > 0 ? SAFE_LARGE_COEFFICIENT / largest : Infinity;
-    const scale = smallest < SAFE_COEFFICIENT ? Math.max(1, Math.min(1 / smallest, headroom)) : 1;
+    const scale =
+      smallest < SAFE_COEFFICIENT
+        ? Math.max(1, Math.min(1 / smallest, headroom))
+        : largest > SAFE_LARGE_COEFFICIENT
+          ? Math.min(1, Math.max(headroom, SAFE_COEFFICIENT / smallest))
+          : 1;
 
     // The check is on the entries as HiGHS will read them, not on how many there are: a row whose own
     // dynamic range is wider than the window cannot be written at any scale, and handing it over anyway
     // deletes its smallest terms silently — a budget row losing its coefficients stops budgeting, with
     // nothing anywhere saying so.
     if (smallest * scale <= SMALL_MATRIX_VALUE || largest * scale >= LARGE_MATRIX_VALUE) {
-      throw new Error(
+      throw new RowRangeError(
         `row ${name} spans ${smallest * scale} to ${largest * scale} after scaling, outside ` +
           `HiGHS's ingestion window (${SMALL_MATRIX_VALUE}, ${LARGE_MATRIX_VALUE})`
       );
@@ -369,6 +385,35 @@ interface Core {
   columnLower: Float64Array;
   columnUpper: Float64Array;
   columnIsInteger: Uint8Array;
+}
+
+// Whether the total gem cap holds at every point the columns allow: each group total is bounded by its
+// `cap`, so the row's largest possible load is the sum of `gemFraction * cap`. Exact, with no tolerance,
+// so a cap that could bind by as little as an ulp keeps its row.
+export function gemCapIsSlack(model: Model): boolean {
+  let load = 0;
+  for (const grp of model.groups) if (grp.gemFraction > 0) load += grp.gemFraction * grp.cap;
+  return load <= 1;
+}
+
+// What the cheapest groups may add to the gem row between them and still be left out of it, as a fraction of the
+// budget; a thousandth of the judge's `BUDGET_TOL`, which the plan is held to with every group counted.
+const NEGLIGIBLE_GEM_LOAD = 1e-12;
+
+// Each group's coefficient in the `gem` row. The game's ship prices run from 1e10 to 4e38 gems, wider than HiGHS's
+// ingestion window, so a menu of every ship has no scale at which the row could be written (`RowRangeError`). But a
+// ship that much cheaper than the budget cannot spend a visible part of it: the groups that flown to their caps draw
+// at most `NEGLIGIBLE_GEM_LOAD` between them, cheapest first, are written as free.
+export function gemCoefficients(model: Model): number[] {
+  const out = model.groups.map(grp => grp.gemFraction);
+  const order = out.map((_, g) => g).sort((a, b) => out[a] * model.groups[a].cap - out[b] * model.groups[b].cap);
+  let load = 0;
+  for (const g of order) {
+    load += out[g] * model.groups[g].cap;
+    if (load > NEGLIGIBLE_GEM_LOAD) break;
+    out[g] = 0;
+  }
+  return out;
 }
 
 function buildCore(model: Model, qs: readonly number[], theta: readonly number[], variant: Variant): Core {
@@ -437,6 +482,16 @@ function buildCore(model: Model, qs: readonly number[], theta: readonly number[]
   for (let a = 0; a < model.fuelAxes.length; a++) {
     rows.begin(`fuel_a${a}`);
     for (let g = 0; g < layout.groups; g++) rows.add(layout.groupTotalBase + g, model.groups[g].fuelFractions[a]);
+    rows.end(-INF, 1);
+  }
+
+  // The total gem cap, normalized like the fuel rows: one launch of a group draws `gemFraction` of it, doubled or
+  // not. Left out when every group flown to its column cap still fits: the row then bounds nothing, and a budget
+  // far above the menu's prices would otherwise write a row whose fractions span wider than HiGHS's
+  // ingestion window, throwing `RowRangeError` and skipping the MILP for a cap that never binds.
+  if (Number.isFinite(model.gemBudget) && !gemCapIsSlack(model)) {
+    rows.begin('gem');
+    gemCoefficients(model).forEach((fraction, g) => rows.add(layout.groupTotalBase + g, fraction));
     rows.end(-INF, 1);
   }
 
@@ -680,17 +735,20 @@ export function scaleLps(model: Model, qs: readonly number[]): (t: number) => Mi
   };
 }
 
+// `extraSigmas[t]` adds tangents for target t at those points (in the same units as `sigmaGrid`), which
+// is how `solve.ts` refines the envelope at an incumbent. Points outside (0, Infinity) are skipped.
 export function buildOaMilp(
   model: Model,
   qs: readonly number[],
   theta: readonly number[],
-  sigmaGrid: readonly number[]
+  sigmaGrid: readonly number[],
+  extraSigmas: readonly (readonly number[])[] = []
 ): MilpModel {
   const core = buildCore(model, qs, theta, 'oa');
   const { layout, rows } = core;
 
   for (let t = 0; t < layout.targets; t++) {
-    const grid = extendedGrid(sigmaGrid, theta[t]);
+    const grid = [...extendedGrid(sigmaGrid, theta[t]), ...(extraSigmas[t] ?? [])];
     for (let j = 0; j < grid.length; j++) {
       const gridPoint = grid[j];
       const s = theta[t] * gridPoint;

@@ -10,3 +10,8 @@
 .ProgressBar--striped {
   background: repeating-linear-gradient(135deg, #8bedc4, #8bedc4 3px, #a7f3d0 3px, #a7f3d0 6px);
 }
+
+/* Tippy caps its popper root at calc(100vw - 10px); let wide popups use the whole viewport. */
+html [data-tippy-root] {
+  max-width: 100vw !important;
+}

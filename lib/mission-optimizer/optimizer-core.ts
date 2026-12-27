@@ -20,6 +20,14 @@ import {
 // Below this, a mission's duration counts as zero — the only quantity it's compared against.
 const ZERO_TOL = 1e-9;
 
+// `actualTime` is `max(rawTime, launchPeriodSeconds)`, and `Math.max` with a NaN period is NaN, which the
+// menu filter below would drop silently, emptying the plan. A NaN period imposes no floor, so the option
+// keeps its unfloored duration. An option whose raw duration is itself not finite is left as it is and the
+// filter drops it: there is no duration to fall back to.
+function withFiniteFloor(o: LaunchOption): LaunchOption {
+  return Number.isNaN(o.actualTime) && Number.isFinite(o.rawTime) ? { ...o, actualTime: o.rawTime } : o;
+}
+
 // Three mission slots, as the game gives. Exported because it is a property of the game rather than of the solver.
 export const NUM_SLOTS = 3;
 
@@ -60,14 +68,14 @@ export interface OptimizeArgs {
   // out (`solver/SPEC.md` section 18). Both apps pass `fuelingRateOfLevel` of the tank level (`fueling.ts`). Absent fuels
   // every launch in no time, the plan without the pad exactly.
   fuelingRate?: number;
-  // Not a budget the plan spends against but a threshold on the menu: it drops ships the player
-  // will not pay for, and leaves the feasible set bounded at any value, so `Infinity` is a legal
-  // way to say "the whole menu" where an infinite capacity would be malformed.
-  maximumCost: number | undefined;
   ownedStock: Map<string, number>;
   // Golden egg cap on the plan's crafts, or absent for no cap. It has to reach both the MILP and the
   // judge's craft LP, or the cap does not bind on the craft counts the card actually prints.
   craftBudget?: CraftBudget;
+  // The gems every launch of the plan may cost together, or absent for no cap. Passed through to the
+  // solve unchanged; `normalizeProblem` holds it to the budget rule (see `solver/types.ts`). A ship that
+  // costs more than the whole budget cannot be launched once, so the model drops it on its own.
+  gemBudget?: number;
 }
 
 interface Assembly {
@@ -152,7 +160,9 @@ export function slotSummariesOfCalendar(
 // The whole plan, start to finish. Async because the solver is a WebAssembly module instantiated once;
 // every call after the first resolves off a cached promise.
 export async function optimizeFull(args: OptimizeArgs): Promise<OptimizerSolution> {
-  const { recipeDag, fuelByEggCapacity, maximumCost, ownedStock, craftBudget } = args;
+  const { recipeDag, fuelByEggCapacity, ownedStock, craftBudget, gemBudget } = args;
+
+  const menu = args.options.map(withFiniteFloor);
 
   // A sleep window turns the wall-clock horizon into two budgets per slot, waking seconds and nights, and
   // each option into the ways it can sit against those nights (`sleep.ts`). Without one this is today's
@@ -170,10 +180,10 @@ export async function optimizeFull(args: OptimizeArgs): Promise<OptimizerSolutio
   const options = capacityVariants(
     capacity
       ? [
-          ...sleepVariants(args.options, sleepSeconds),
-          ...startVariants(args.options, sleepSeconds, wakeOffsetSeconds, args.timeCapacityPerSlot),
+          ...sleepVariants(menu, sleepSeconds),
+          ...startVariants(menu, sleepSeconds, wakeOffsetSeconds, args.timeCapacityPerSlot),
         ]
-      : args.options,
+      : menu,
     eventWindowSeconds
   );
 
@@ -202,6 +212,7 @@ export async function optimizeFull(args: OptimizeArgs): Promise<OptimizerSolutio
     slots: NUM_SLOTS,
     ownedStock,
     craftBudget,
+    ...(gemBudget !== undefined && { gemBudget }),
   });
   const S = normalized.timeCapacityPerSlot;
   const nightsPerSlot = normalized.nightsPerSlot ?? 0;
@@ -221,8 +232,7 @@ export async function optimizeFull(args: OptimizeArgs): Promise<OptimizerSolutio
       (ZERO_TOL < o.actualTime || nights > 0 || o.atStartSeconds !== undefined) &&
       o.actualTime <= S &&
       nights <= nightsPerSlot &&
-      axes.every(ax => fuelCostOnAxis(o, ax) <= ax.capacity) &&
-      (maximumCost === undefined || o.cost <= maximumCost)
+      axes.every(ax => fuelCostOnAxis(o, ax) <= ax.capacity)
     );
   });
 
@@ -280,7 +290,10 @@ function assembleFullSolution(
   // as "no crafts", which is what every downstream figure already means by a missing node.
   const craftByTarget = craftSplit?.byTarget ?? new Map<string, number>();
   const perTarget = targets.map(t => {
-    const craftCount = craftByTarget.get(t) ?? (recipeDag.get(t)?.isLeaf ? (supplyByItem.get(t) ?? 0) : 0);
+    // A leaf has no recipe, so nothing is crafted into it and its figure is drop-only. Counting its
+    // supply as crafts would price each common copy as a legendary roll, which neither the MILP nor the
+    // judge does (they give a leaf no craft column), and the printed P would then disagree with both.
+    const craftCount = recipeDag.get(t)?.isLeaf ? 0 : (craftByTarget.get(t) ?? 0);
     const p = craftsToProbability(craftCount, totalLegendary, [t], recipeDag);
     return { nodeId: t, expectedCrafts: craftCount, ...p };
   });

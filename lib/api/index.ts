@@ -17,7 +17,7 @@ const AUTH_API_ROOT = 'https://egg-auth-worker.carpet.workers.dev';
 // Endpoints that must be routed through the authenticated API worker.
 const AUTH_ENDPOINTS = new Set(['/ei_ctx/get_contracts_info', '/ei_ctx/get_contract_player_info']);
 
-const CONFIG_GIST_URL = 'https://gist.githubusercontent.com/carpetsage/563c3a4c073f0c658f51a52975b9f929/raw/8ac535c0be50def044c0dd70265d01a157c0b5ec/config.json'
+const CONFIG_GIST_URL = 'https://gist.githubusercontent.com/carpetsage/563c3a4c073f0c658f51a52975b9f929/raw//config.json'
 const TIMEOUT = 30000;
 
 // A valid userId donated by a volunteer.
@@ -57,7 +57,8 @@ export async function request(endpoint: string, encodedPayload: string, apiRoot?
     } else if (e instanceof TypeError) {
       throw new TypeError(
         `POST ${url}: ${e} ` +
-          `(please check any ad/content blocking solution you might be using, e.g. uBlock, Brave, Pi-hole, NextDNS, etc.)`,
+          `(please check any ad/content blocking solution you might be using, e.g. uBlock, Brave, Pi-hole, NextDNS, etc. ` +
+          `Note: Spanish ISPs have blocked Cloudflare during LaLiga football matches, so if you're in Spain try again later or use a VPN.)`,
         { cause: e }
       );
     } else {
@@ -138,6 +139,10 @@ export async function requestConfig(_userid?: string): Promise<ei.IConfigRespons
   }
 }
 
+// The server returns an empty response unless the request carries a user ID and a client version.
+// 999 asks for the latest periodicals, matching what the periodicals updater sends.
+const PERIODICALS_CLIENT_VERSION = 999;
+
 /**
  * @param [userId]
  * @returns
@@ -148,6 +153,8 @@ export async function requestPeriodicals(userId?: string): Promise<ei.IPeriodica
   userId = userId ?? defaultUserId;
   const requestPayload: ei.IGetPeriodicalsRequest = {
     rinfo: basicRequestInfo(userId),
+    userId,
+    currentClientVersion: PERIODICALS_CLIENT_VERSION,
   };
   const encodedRequestPayload = encodeMessage(ei.GetPeriodicalsRequest, requestPayload);
   const encodedResponsePayload = await request('/ei/get_periodicals', encodedRequestPayload);

@@ -264,7 +264,6 @@ describe('optimizeFull with a sleep window', () => {
     fuelCapacity: 1e9,
     timeCapacityPerSlot: horizon,
     ownedStock: new Map<string, number>(),
-    maximumCost: undefined,
   });
   const launched = (choices: { nights?: number; numShipsLaunched: number }[], overnight: boolean) =>
     choices.filter(c => (c.nights ?? 0) > 0 === overnight).reduce((n, c) => n + c.numShipsLaunched, 0);

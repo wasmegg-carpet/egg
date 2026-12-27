@@ -24,6 +24,7 @@ import {
   isResearchSaleActive,
 } from 'lib/planners/events';
 import { REFERENCE_WEEK, WEEK_HOURS } from './cell';
+import { allAvailable, type TableAvailability } from './availability';
 
 export type EventClass = 'none' | 'sale' | 'boost';
 
@@ -75,14 +76,21 @@ export const REUSE_FROM_TE = 120;
 export type PrefixSource =
   | { kind: 'seed' }
   | { kind: 'reuse'; seedHour: number }
-  | { kind: 'fresh'; reason: 'crosses' | 'seedCrosses' | 'lowTE' };
+  | { kind: 'fresh'; reason: 'crosses' | 'seedCrosses' | 'lowTE' | 'availability' };
 
 /**
  * Where start TE `te`'s hour `h` gets its prefix, given each seed's prefix length in seconds. A
  * seed whose own prefix crosses a boundary can't stand in for anything: its class's hours are all
  * built fresh, as are all hours below REUSE_FROM_TE.
  */
-export function prefixSourceFor(h: number, seedSeconds: Record<EventClass, number>, te: number): PrefixSource {
+export function prefixSourceFor(
+  h: number,
+  seedSeconds: Record<EventClass, number>,
+  te: number,
+  /** A table built for a schedule (./availability.ts): a prefix that meets a held hour, or whose seed
+   *  did, depends on where in the week it runs, so both windows must be all Available to reuse. */
+  avail?: TableAvailability
+): PrefixSource {
   const start = hourStart(h);
   const cls = eventClassAt(start);
   const seedHour = SEED_HOURS[cls];
@@ -91,6 +99,10 @@ export function prefixSourceFor(h: number, seedSeconds: Record<EventClass, numbe
   const horizon = seedSeconds[cls] + LOOKAHEAD_SECONDS;
   if (crossesBoundary(hourStart(seedHour), horizon)) return { kind: 'fresh', reason: 'seedCrosses' };
   if (crossesBoundary(start, horizon)) return { kind: 'fresh', reason: 'crosses' };
+  if (avail) {
+    const hours = Math.ceil(horizon / 3600) + 1;
+    if (!allAvailable(avail, h, hours) || !allAvailable(avail, seedHour, hours)) return { kind: 'fresh', reason: 'availability' };
+  }
   return { kind: 'reuse', seedHour };
 }
 

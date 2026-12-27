@@ -29,6 +29,10 @@ export interface BaseAction {
   dependents: string[];
   /** Import source used to replace a visit's actions on re-import. */
   sourceTag?: string;
+  /** Planner bookkeeping the player never does: kept for the simulation and replays, hidden from the
+   * Auto planner's shift list (e.g. a continued build recording the gear already on as its earnings
+   * set, `continueBuildPrefix`). */
+  internal?: boolean;
 }
 
 /**

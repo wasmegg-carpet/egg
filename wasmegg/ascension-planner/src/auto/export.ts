@@ -4,6 +4,7 @@ import type { ArtifactSlotPayload, VirtueEgg } from '@/types';
 import type { AscensionSummary } from './types';
 import type { VariantKey, VariantResult } from '@/stores/autoPlanner';
 import type { AutoLoadoutInputs } from './loadout/types';
+import type { AvailabilitySchedule } from '@/lib/availability/schedule';
 
 interface ExportedPlanGoal {
   type: 'te' | 'date';
@@ -41,6 +42,9 @@ export interface ExportedPlan {
    * Absent on exports made before these existed; the setup form then falls back to the backup. */
   loadoutInputs?: AutoLoadoutInputs | null;
   loadoutOverrides?: Record<number, AutoLoadoutInputs>;
+  /** The availability schedule the plan was generated with (lib/availability). Absent or null: none
+   * (and on exports made before schedules existed). Importing a plan with one turns it on. */
+  availability?: AvailabilitySchedule | null;
   /** @deprecated use planVariantOverrides */
   a1ForceMode?: 'continue' | 'prestige' | null;
   ascensions: {

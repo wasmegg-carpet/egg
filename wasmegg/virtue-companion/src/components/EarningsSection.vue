@@ -290,7 +290,7 @@ export default defineComponent({
       type: Array as PropType<Artifact[]>,
       required: true,
     },
-    targetTE: {
+    targetTETotal: {
       type: Number,
       required: true,
     },
@@ -304,7 +304,7 @@ export default defineComponent({
     },
   },
   setup(props) {
-    const { backup, optimalArtifacts, targetTE, currentPopulation, totalTruthEggsPending } = toRefs(props);
+    const { backup, optimalArtifacts, targetTETotal, currentPopulation, totalTruthEggsPending } = toRefs(props);
 
     const CASH_TARGET_LOCALSTORAGE_KEY = 'earningsCashTarget';
     const VIDEO_DOUBLER_LOCALSTORAGE_KEY = 'alwaysCountVideoDoubler';
@@ -365,7 +365,7 @@ export default defineComponent({
       const baseTE = getNumTruthEggs(backup.value);
 
       if (assumeTargetTE.value) {
-        return targetTE.value * 5;
+        return targetTETotal.value;
       }
 
       if (includePendingTE.value) {

@@ -6,6 +6,7 @@ import Home from '@/views/Home.vue';
 import Coop from '@/views/Coop.vue';
 import Dashboard from '@/views/Dashboard.vue';
 import DevMode from '@/views/DevMode.vue';
+import Eggbert from '@/views/Eggbert.vue';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -34,6 +35,14 @@ const router = createRouter({
           const coopCode = route.params.coopCode as string;
           return `${coopCode}@${contractId} - CoopTracker`;
         },
+      },
+    },
+    {
+      name: 'eggbert',
+      path: '/eggbert',
+      component: Eggbert,
+      meta: {
+        title: 'Eggbert - CoopTracker',
       },
     },
     {

@@ -177,7 +177,6 @@ import { usePlanStore } from '@planner/stores/plan';
 import { useActionsStore } from '@planner/stores/actions';
 import { computeDependencies } from 'lib/planners/actions/executor';
 import { useActionExecutor } from 'lib/planners/composables/useActionExecutor';
-import { calculateEarningsForTime } from 'lib/planners/engine/apply/math';
 
 const { currency } = usePlannerProfile();
 
@@ -237,7 +236,9 @@ const parsedTimeSeconds = computed(() => {
 const parsedTimeAmount = computed(() => {
   if (parsedTimeSeconds.value === null) return null;
   const sign = timeInput.value.trim().startsWith('-') ? -1 : 1;
-  const magnitude = calculateEarningsForTime(parsedTimeSeconds.value, actionsStore.effectiveSnapshot);
+  // Flat current offline rate × duration. Projecting population growth here would credit
+  // chickens the planned farm never gains, since this action only moves the bank.
+  const magnitude = offlineEarningsRate.value * parsedTimeSeconds.value;
   return sign * magnitude;
 });
 

@@ -7,7 +7,9 @@ import { qOf } from '../objective';
 import { daySchedule, windowShape, type DaySchedule } from './days';
 
 // Stand-ins for a bound no budget gives; see SPEC.md section 2. `UNBOUNDED_PER_SLOT` is `milp.ts`'s column
-// bound and lives here so `boundsFollowFromRows` below can read the same number.
+// bound and lives here so `boundsFollowFromRows` below can read the same number. It also binds a mission so short
+// against a horizon so long that a slot could fly more than a million of them: every plan comes with a calendar that
+// lists each launch, and one longer than that is not a plan a page could hold.
 const UNBOUNDED_GROUP = 1e9;
 export const UNBOUNDED_PER_SLOT = 1e6;
 
@@ -15,6 +17,8 @@ export interface Group {
   // Normalized: a fraction of each fuel budget, and of one slot's horizon. One
   // entry per `Model.fuelAxes`, in that order.
   fuelFractions: number[];
+  // Gems per launch as a fraction of the total gem budget; 0 when there is no gem cap.
+  gemFraction: number;
   timeFraction: number;
   timeSeconds: number;
   // Sleep windows each launch flies through; 0 for a daytime launch and for every launch of a problem
@@ -34,7 +38,9 @@ export interface Group {
   yieldByItem: number[];
   legendaryByTarget: number[];
   cap: number;
-  members: number[]; // original option indices, ascending; output lands on members[0]
+  // Original option indices. Output lands on members[0], which is the cheapest member (by gem cost, then by
+  // raw duration, then by index), so the plan is a function of the option set, not of its order.
+  members: number[];
   // For a doubled group, the `normal` group a launch of it is flown as when the layout cannot start it inside the
   // window: its own normal twin (the same flight at 1x), or, when dominance pruned the twin, a surviving normal
   // group that dominates the twin. -1 for a normal group, and for a doubled one whose twin is not on the menu at
@@ -67,6 +73,8 @@ export interface Model {
   // load-bearing downstream, but the axes themselves make a model self-describing.
   fuelAxes: readonly FuelAxis[];
   timeCapacitySeconds: number;
+  // Total gem cap across every launch; Infinity when the problem sets none.
+  gemBudget: number;
   // Whole sleep windows per slot; 0 when the problem has none, which also drops every option that
   // spends one. The `night_k` rows read it (SPEC.md section 9).
   nightsPerSlot: number;
@@ -104,6 +112,9 @@ type Entry = [string, number];
 
 interface Candidate {
   fuelFractions: number[];
+  gemFraction: number;
+  cost: number;
+  rawTime: number;
   timeFraction: number;
   timeSeconds: number;
   nights: number;
@@ -138,9 +149,17 @@ function cmpFractions(a: number[], b: number[]): number {
   return a.length - b.length;
 }
 
+// Total on numbers that may be Infinity, where plain subtraction gives NaN for two equal infinities.
+function cmpNumber(a: number, b: number): number {
+  return a === b ? 0 : a < b ? -1 : 1;
+}
+
 function cmpKey(a: Candidate, b: Candidate): number {
   const fuel = cmpFractions(a.fuelFractions, b.fuelFractions);
   if (fuel !== 0) return fuel;
+  // Under a gem cap two prices are two different resources drawn; without one `gemFraction` is 0 for
+  // every option and cost decides only which member a merged group launches (`members[0]`).
+  if (a.gemFraction !== b.gemFraction) return a.gemFraction - b.gemFraction;
   if (a.timeFraction !== b.timeFraction) return a.timeFraction - b.timeFraction;
   // A daytime launch and its overnight twin may charge the same waking seconds; they spend different budgets.
   if (a.nights !== b.nights) return a.nights - b.nights;
@@ -274,6 +293,9 @@ function dominates(taker: Group, given: Group): boolean {
   if (taker.padSeconds > given.padSeconds) return false;
   let strict =
     taker.timeSeconds < given.timeSeconds || taker.nights < given.nights || taker.padSeconds < given.padSeconds;
+  // Gems are one more budget drawn per launch: a dearer taker cannot absorb a cheaper group's launches.
+  if (taker.gemFraction > given.gemFraction) return false;
+  if (taker.gemFraction < given.gemFraction) strict = true;
   // Every axis, not the total: drawing less of one egg does not excuse drawing more of another, or a
   // pruned group's launches would land on a dominator the player cannot fuel.
   for (let a = 0; a < taker.fuelFractions.length; a++) {
@@ -310,7 +332,7 @@ function isTwin(normal: Group, doubled: Group): boolean {
   return normal.variant === 'normal' && sameFlight(normal, doubled, 2);
 }
 
-// Whether `b` flies what `a` does, with every drop `factor` times as large: the same fuel, seconds and nights.
+// Whether `b` flies what `a` does, with every drop `factor` times as large: the same fuel, gems, seconds and nights.
 function sameFlight(a: Group, b: Group, factor: number): boolean {
   const same = (x: readonly number[], y: readonly number[], f: number) =>
     x.length === y.length && x.every((v, i) => v * f === y[i]);
@@ -319,6 +341,7 @@ function sameFlight(a: Group, b: Group, factor: number): boolean {
     a.nights === b.nights &&
     a.atStart === b.atStart &&
     a.padSeconds === b.padSeconds &&
+    a.gemFraction === b.gemFraction &&
     same(a.fuelFractions, b.fuelFractions, 1) &&
     same(a.yieldByItem, b.yieldByItem, factor) &&
     same(a.legendaryByTarget, b.legendaryByTarget, factor)
@@ -417,10 +440,24 @@ export function buildModel(raw: PlanProblem): Model {
   };
   for (const t of targets) visit(t);
 
+  // A craftable needs at least one ingredient, and under a craft budget it needs a price. A node that has
+  // neither is not crafted at all rather than crafted for free: an ingredient-less recipe would leave its
+  // craft column bounded by nothing (an unbounded scale LP and judge), and a missing, negative or non-finite
+  // price is malformed input, not a craft that costs nothing. Such a node is scored on its drops alone, and
+  // where another recipe lists it, it is an item supplied only by missions and stock. SPEC.md section 2.
+  const budget = problem.craftBudget;
+  const priceOf = (id: string): number | null => {
+    if (!budget) return 0;
+    const price = budget.unitPrices.get(id);
+    return price !== undefined && Number.isFinite(price) && price >= 0 ? price : null;
+  };
   const craftables: string[] = [];
   for (const id of orderIds) {
     const node = dag.get(id);
-    if (node && !node.isLeaf) craftables.push(id);
+    if (!node || node.isLeaf) continue;
+    if (!node.children.some(child => child.qty > 0)) continue;
+    if (priceOf(id) === null) continue;
+    craftables.push(id);
   }
   const craftIndex = new Map(craftables.map((id, i) => [id, i]));
 
@@ -464,15 +501,11 @@ export function buildModel(raw: PlanProblem): Model {
   const Qs = targets.map(t => qOf(dag.get(t)?.legendaryCraftProbability ?? 0));
   const targetCraftIdx = targets.map(t => craftIndex.get(t) ?? -1);
 
-  // A negative or non-finite price is dropped: it would be a craft that *earns*
-  // budget, on a continuous column nothing else bounds.
-  const budget = problem.craftBudget;
-  const craftPrices = craftables.map(id => {
-    const price = budget?.unitPrices.get(id) ?? 0;
-    return Number.isFinite(price) && price > 0 ? price : 0;
-  });
-  const capped = budget !== undefined && Number.isFinite(budget.capacity) && budget.capacity >= 0;
-  const craftBudgetCapacity = capped && craftPrices.some(p => p > 0) ? budget!.capacity : Infinity;
+  // Every craftable kept above has a finite non-negative price under a budget (0 without one), and
+  // `normalizeProblem` has already held the capacity to finite and non-negative. A budget whose prices are
+  // all zero writes an empty row, which `Rows.end` drops: free crafts under any cap are still free.
+  const craftPrices = craftables.map(id => priceOf(id)!);
+  const craftBudgetCapacity = budget ? budget.capacity : Infinity;
 
   // Normalized budgets: every fuel axis 1, per-slot time 1. An axis the player has nothing on
   // affords nothing: a positive cost against it is unaffordable at any count, so the option falls
@@ -484,6 +517,12 @@ export function buildModel(raw: PlanProblem): Model {
   // Absent is 0: no window, so nothing may fly doubled (SPEC.md section 11).
   const window = problem.eventWindowSeconds ?? 0;
   const slots = problem.slots;
+  const gemBudget = problem.gemBudget ?? Infinity;
+  const gemCapped = Number.isFinite(gemBudget);
+  // Per-egg axes list the eggs the player has a budget for, and nothing else. An egg missing from the list
+  // is an egg with no budget, not a free one: an option burning any of it is unaffordable.
+  const perEgg = axes.every(ax => ax.egg !== null);
+  const budgeted = new Set(axes.map(ax => ax.egg));
   // Absent is 0: every launch fuels in no time (SPEC.md section 18).
   const fuelingRate = problem.fuelingRate ?? 0;
   const day = problem.sleep ? daySchedule(problem.sleep, timeCap, nightsCap) : null;
@@ -519,6 +558,14 @@ export function buildModel(raw: PlanProblem): Model {
     }
     const costs = axes.map(ax => fuelCostOnAxis(opt, ax));
     if (costs.some(c => !Number.isFinite(c) || c < 0)) return;
+    if (perEgg) {
+      for (const [egg, amount] of opt.fuelByEgg) {
+        if (!(amount <= 0) && !budgeted.has(egg)) return;
+      }
+    }
+    if (gemCapped && !(Number.isFinite(opt.cost) && opt.cost >= 0)) return;
+    const gemCost = gemCapped ? opt.cost : 0;
+    const gemFraction = gemCost > 0 ? (gemBudget > 0 ? gemCost / gemBudget : Infinity) : 0;
     const fuelFractions = axes.map((ax, a) => (ax.capacity > 0 ? costs[a] / ax.capacity : costs[a] > 0 ? Infinity : 0));
     const timeFraction = timeCap > 0 ? opt.actualTime / timeCap : Infinity;
     if (timeFraction > 1) return;
@@ -576,6 +623,7 @@ export function buildModel(raw: PlanProblem): Model {
     // gets a fraction above 1 and falls out on `cap < 1`.
     const cap = Math.min(
       ...costs.map((cost, a) => (cost > 0 ? maxLaunches(axes[a].capacity, cost) : UNBOUNDED_GROUP)),
+      gemCost > 0 ? maxLaunches(gemBudget, gemCost) : UNBOUNDED_GROUP,
       opt.actualTime > 0 ? maxLaunches(slots * timeCap, opt.actualTime) : UNBOUNDED_GROUP,
       // Whole numbers on both sides, so the quotient is exact.
       nights > 0 ? Math.floor((slots * nightsCap) / nights) : UNBOUNDED_GROUP,
@@ -586,10 +634,13 @@ export function buildModel(raw: PlanProblem): Model {
       variant === 'overhang' || atStart ? slots : UNBOUNDED_GROUP,
       UNBOUNDED_GROUP
     );
-    if (cap < 1) return;
+    if (!(cap >= 1)) return;
 
     candidates.push({
       fuelFractions,
+      gemFraction,
+      cost: Number.isFinite(opt.cost) ? opt.cost : Infinity,
+      rawTime: Number.isFinite(opt.rawTime) ? opt.rawTime : Infinity,
       timeFraction,
       timeSeconds: opt.actualTime,
       nights,
@@ -622,6 +673,7 @@ export function buildModel(raw: PlanProblem): Model {
     });
     groups.push({
       fuelFractions: cand.fuelFractions,
+      gemFraction: cand.gemFraction,
       timeFraction: cand.timeFraction,
       timeSeconds: cand.timeSeconds,
       nights: cand.nights,
@@ -637,7 +689,29 @@ export function buildModel(raw: PlanProblem): Model {
       copy: { event: -1, overhang: -1 },
     });
   }
-  for (const grp of groups) grp.members.sort((a, b) => a - b);
+  // Cheapest member first: it is the one `emit` launches. Gem cost, then budgeted seconds (members share
+  // a `timeFraction`, which two durations an ulp apart can), then raw duration (the same budget, finished
+  // sooner), then index for a total order. The group's seconds and cap are then its representative's, so the
+  // time the plan is optimized under is the time of the launch it exports (SOL-25), and the count it may
+  // launch is the one that launch's own price and duration allow: members merge on fractions, and two raw
+  // costs an ulp apart can share a fraction yet floor to different caps. A doubled group sorts its members as its
+  // 1x twin does, since a doubled copy keeps its option's price and times, so the two export the same flight.
+  const byIndex = new Map(candidates.map(c => [c.index, c]));
+  for (const grp of groups) {
+    grp.members.sort((a, b) => {
+      const ca = byIndex.get(a)!;
+      const cb = byIndex.get(b)!;
+      return (
+        cmpNumber(ca.cost, cb.cost) ||
+        cmpNumber(ca.timeSeconds, cb.timeSeconds) ||
+        cmpNumber(ca.rawTime, cb.rawTime) ||
+        a - b
+      );
+    });
+    const representative = byIndex.get(grp.members[0])!;
+    grp.timeSeconds = representative.timeSeconds;
+    grp.cap = representative.cap;
+  }
 
   // Dropped before `craftUpperBounds`, which counts every group at its cap: fewer groups only tightens a
   // bound that stays an over-statement of what the remaining ones can supply.
@@ -658,6 +732,7 @@ export function buildModel(raw: PlanProblem): Model {
     slots,
     fuelAxes: axes,
     timeCapacitySeconds: timeCap,
+    gemBudget,
     nightsPerSlot: nightsCap,
     day,
     eventWindowSeconds: window,

@@ -228,7 +228,6 @@ describe('optimizeFull with a wake offset', () => {
     fuelCapacity: 1e9,
     timeCapacityPerSlot: horizon,
     ownedStock: new Map<string, number>(),
-    maximumCost: undefined,
     sleepSeconds: S,
   });
   const launched = (choices: { nights?: number; numShipsLaunched: number }[], overnight: boolean) =>
@@ -301,7 +300,6 @@ describe('optimizeFull with the plan starting in the night', () => {
     fuelCapacity: 1e9,
     timeCapacityPerSlot: horizon,
     ownedStock: new Map<string, number>(),
-    maximumCost: undefined,
     sleepSeconds: S,
     wakeOffsetSeconds: wake,
   });

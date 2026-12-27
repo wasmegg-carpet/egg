@@ -1,4 +1,4 @@
-// Read Humility visits and their budgets from ascension-planner snapshots.
+// Read Humility visits and their budgets from the ascension planner's action snapshots.
 // Earnings use the visit and pre-arrival snapshots; see earningsRateOf.
 
 import { ei } from '../../index';
@@ -9,24 +9,16 @@ import {
   NON_HUMILITY_EGG_IDS,
   type PlanSave,
   type PlanSaveAction,
-  SUPPORTED_PLAN_SAVE_VERSION,
 } from './schema';
 
 export interface HumilityVisit {
-  // The id of the action that entered Humility. The join key AP matches on when the answer comes
-  // back, and the only staleness check there is.
+  // The id of the action that entered Humility, which is how the planner finds the visit again to stage into.
   visitId: string;
   visitIndex: number;
   label: string;
 
-  // Seconds since the epoch at which the player arrives on Humility. Null when the save carries no
-  // readable ascension start, in which case the visit is still planable, just undated. The optimizer
-  // does not read it: a 2x mission capacity event is entered by the player as time left
-  // (`schedule-settings.ts`), not looked up by date.
-  arrivalTimestamp: number | null;
   // Time the plan spends on Humility after arriving. Zero is normal and means the plan has
-  // nothing scheduled there yet, which is exactly when a player comes here. The visit page takes
-  // a manual budget in that case.
+  // nothing scheduled there yet.
   plannedDurationSeconds: number;
 
   // Per-egg fuel banked in the tank on arrival, Humility excluded.
@@ -49,102 +41,10 @@ function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null;
 }
 
-// Accept bare saves or single-plan envelopes; reject libraries.
-// Validate the inner save version, independent of the envelope version.
-function unwrapPlanEnvelope(json: Record<string, unknown>): Record<string, unknown> {
-  if (json.type === 'plan') {
-    if (!isRecord(json.data)) throw new PlanSaveError('Plan export has no `data`.');
-    return json.data;
-  }
-  if (json.type === 'library') {
-    throw new PlanSaveError(
-      'That is a whole ascension-planner library, which can hold several plans. ' +
-        'Export the one plan you want to solve and load that file instead.'
-    );
-  }
-  return json;
-}
-
-export function planEnvelopeName(json: unknown): string | undefined {
-  if (!isRecord(json) || json.type !== 'plan' || !isRecord(json.data)) return undefined;
-  if (typeof json.name !== 'string') return undefined;
-  const name = json.name.trim();
-  return name === '' ? undefined : name;
-}
-
-export function planLabelFor(json: unknown, filename: string): string {
-  return planEnvelopeName(json) ?? filename.replace(/\.json$/i, '');
-}
-
-// Validated rather than cast: the file is picked by the user and a missing `endState` further in
-// would show up as a budget of NaN rather than as a message they can act on.
-export function parsePlanSave(json: unknown): PlanSave {
-  if (!isRecord(json)) throw new PlanSaveError('Not a plan file: expected a JSON object.');
-  const save = unwrapPlanEnvelope(json);
-  const { version, actions, initialState } = save;
-  if (typeof version !== 'number') {
-    throw new PlanSaveError('Not an ascension-planner plan file: no `version`.');
-  }
-  if (version !== SUPPORTED_PLAN_SAVE_VERSION) {
-    throw new PlanSaveError(
-      `This plan file is version ${version}; the planner here reads version ${SUPPORTED_PLAN_SAVE_VERSION}. ` +
-        'Re-export it from a matching ascension-planner build.'
-    );
-  }
-  if (!Array.isArray(actions)) throw new PlanSaveError('Plan file has no `actions` list.');
-  if (!isRecord(initialState)) throw new PlanSaveError('Plan file has no `initialState`.');
-  return save as unknown as PlanSave;
-}
-
-// AP writes the ascension start as a wall clock plus an IANA zone. Restated here rather than
-// imported: the whole seam is two JSON documents, and this is the one calculation on the far side
-// of it that has to agree. `plan-seam.spec.ts` runs this against AP's `getLocalTimestampInTimezone`
-// on a shared grid of timestamps and zones to check that agreement, rather than just asserting it
-// in a comment.
-export function localTimestampInTimezone(dateStr: string, timeStr: string, timezone: string): number | null {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const [h, min] = timeStr.split(':').map(Number);
-  if (![y, m, d, h, min].every(Number.isFinite)) return null;
-  const guessUTC = Date.UTC(y, m - 1, d, h, min, 0);
-  try {
-    const formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      second: 'numeric',
-      hour12: false,
-    });
-    const parts = formatter.formatToParts(new Date(guessUTC));
-    const get = (t: string) => Number(parts.find(p => p.type === t)?.value);
-    const wallClockUTC = Date.UTC(
-      get('year'),
-      get('month') - 1,
-      get('day'),
-      get('hour') % 24,
-      get('minute'),
-      get('second')
-    );
-    const offsetMs = wallClockUTC - guessUTC;
-    return Math.floor((guessUTC - offsetMs) / 1000);
-  } catch {
-    // An unrecognized timezone. The visit stays planable, just undated.
-    return null;
-  }
-}
-
-function ascensionStartSeconds(save: PlanSave): number | null {
-  const v = save.virtueState;
-  if (!v?.ascensionDate || !v.ascensionTime || !v.ascensionTimezone) return null;
-  return localTimestampInTimezone(v.ascensionDate, v.ascensionTime, v.ascensionTimezone);
-}
-
-// AP always writes these as concrete non-negative numbers; a missing or unreadable one is a
-// corrupt save, not a state the plan can legitimately be in. Coercing it to zero was the bug this
+// The planner always holds these as concrete non-negative numbers; a missing or unreadable one is a
+// corrupt plan, not a state it can legitimately be in. Coercing it to zero was the bug this
 // guards against: a ship priced against a silently-zeroed bank or duration looks the same as a
-// visit with nothing to spend, with no message telling the player their file is damaged.
+// visit with nothing to spend, with no message telling the player their plan is damaged.
 function requireNumber(value: unknown, field: string, actionId: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
     throw new PlanSaveError(`Action "${actionId}" has an invalid ${field}.`);
@@ -183,10 +83,8 @@ export function sliceHumilityVisits(save: PlanSave): HumilityVisit[] {
   // off the initial state is right at every visit. `store_fuel` / `remove_fuel` do exist, which
   // is why the tank is read per visit instead.
   const zerog = save.initialState.epicResearchLevels?.[AP_ZEROG_RESEARCH_ID] ?? 0;
-  const start = ascensionStartSeconds(save);
 
   const visits: HumilityVisit[] = [];
-  let elapsed = 0;
   let current: HumilityVisit | null = null;
   let previous: PlanSaveAction | undefined;
 
@@ -199,7 +97,6 @@ export function sliceHumilityVisits(save: PlanSave): HumilityVisit[] {
         visitId: action.id,
         visitIndex: index,
         label: `Humility #${index + 1}`,
-        arrivalTimestamp: start === null ? null : start + elapsed + secondsOf(action),
         plannedDurationSeconds: 0,
         fuelByEgg: fuelByEggOf(action),
         tankLevel: requireNumber(action.endState.tankLevel, 'tankLevel', action.id),
@@ -218,15 +115,16 @@ export function sliceHumilityVisits(save: PlanSave): HumilityVisit[] {
       current = null;
     }
 
-    elapsed += secondsOf(action);
+    // Read whatever the egg, so a damaged duration anywhere is reported rather than skipped.
+    secondsOf(action);
     previous = action;
   }
 
   return visits;
 }
 
-// Per-ship price limit: arrival bank plus earnings over the chosen duration.
-// This does not cap total spending.
+// What the visit has to spend on ships, all of them together: the arrival bank plus earnings over the
+// chosen duration.
 export function gemBudgetFor(visit: HumilityVisit, durationSeconds: number): number {
   const seconds = Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 0;
   return visit.bankValue + visit.earningsPerSecond * seconds;
