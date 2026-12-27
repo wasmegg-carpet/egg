@@ -30454,5 +30454,32 @@
     "startTimestamp": 1798304400,
     "type": "piggy-boost",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1798477200,
+    "id": "event-12-27",
+    "message": "30% OFF CRAFTING!",
+    "multiplier": 0.7,
+    "startTimestamp": 1798390800,
+    "type": "crafting-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798563600,
+    "id": "event-12-27-2",
+    "message": "DOUBLE CAPACITY!",
+    "multiplier": 2,
+    "startTimestamp": 1798390800,
+    "type": "mission-capacity",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798477200,
+    "id": "ultra-12-27",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1798390800,
+    "type": "hab-sale",
+    "ultra": true
   }
 ]
