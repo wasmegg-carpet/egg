@@ -30465,6 +30465,15 @@
     "ultra": false
   },
   {
+    "endTimestamp": 1798477200,
+    "id": "ultra-12-27",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1798390800,
+    "type": "hab-sale",
+    "ultra": true
+  },
+  {
     "endTimestamp": 1798563600,
     "id": "event-12-27-2",
     "message": "DOUBLE CAPACITY!",
@@ -30474,12 +30483,12 @@
     "ultra": false
   },
   {
-    "endTimestamp": 1798477200,
-    "id": "ultra-12-27",
-    "message": "80% OFF HEN HOUSES!",
-    "multiplier": 0.2,
-    "startTimestamp": 1798390800,
-    "type": "hab-sale",
-    "ultra": true
+    "endTimestamp": 1798563600,
+    "id": "event-12-28",
+    "message": "2x EARNINGS!",
+    "multiplier": 2,
+    "startTimestamp": 1798477200,
+    "type": "earnings-boost",
+    "ultra": false
   }
 ]
