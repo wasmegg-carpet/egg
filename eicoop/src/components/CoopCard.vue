@@ -304,6 +304,67 @@
             </tippy>
           </dd>
         </div>
+        <div v-if="scoreForecast" class="sm:col-span-1">
+          <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Estimated contract score</dt>
+          <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">
+            <tippy class="text-gray-900 dark:text-gray-100">
+              <span v-if="scoreForecast.min.score === scoreForecast.max.score">
+                {{ formatWithThousandSeparators(scoreForecast.min.score) }}
+              </span>
+              <span v-else>
+                {{ formatWithThousandSeparators(scoreForecast.min.score) }}&ndash;{{
+                  formatWithThousandSeparators(scoreForecast.max.score)
+                }}
+              </span>
+              <template #content>
+                <p v-if="isCompleted">
+                  Estimated contract score for this completed contract<template v-if="completionTime > 0">
+                    ({{ formatDuration(completionTime) }} completion time)</template
+                  >.
+                </p>
+                <p v-else>
+                  Estimated contract score if the coop completes at
+                  <span class="text-blue-300">{{
+                    expectedFinalCompletionDateRecentOfflineAdjusted.format('YYYY-MM-DD HH:mm')
+                  }}</span>
+                  ({{ formatDuration(expectedTimeToCompleteRecentOfflineAdjusted) }}), based on recent
+                  {{ recentWindowLabel }} check-ins.
+                </p>
+                <p v-if="scoreForecast.min.score !== scoreForecast.max.score" class="mt-2">
+                  {{ dashboardScoreRangeBasis }}
+                </p>
+                <template v-if="scoreDisplay">
+                  <p class="mt-2">
+                    <span class="inline-block w-32 text-right">Contr. Ratio:</span>
+                    <span class="text-blue-300">{{ scoreDisplay.ratio }}</span>
+                  </p>
+                  <p>
+                    <span class="inline-block w-32 text-right">Pred. Buff:</span>
+                    <span class="text-blue-300">{{ scoreDisplay.buff }}</span>
+                  </p>
+                  <p>
+                    <span class="inline-block w-32 text-right">Pred. Teamwork:</span>
+                    <span class="text-blue-300">{{ scoreDisplay.teamwork }}</span>
+                  </p>
+                  <p v-if="scoreDisplay.tokenCredit">
+                    <span class="inline-block w-32 text-right">Token credit:</span>
+                    <span class="text-blue-300">{{ scoreDisplay.tokenCredit }}</span>
+                  </p>
+                  <p>
+                    <span class="inline-block w-32 text-right">Pred. CS:</span>
+                    <span class="text-blue-300 font-semibold">{{ scoreDisplay.score }}</span>
+                  </p>
+                </template>
+                <br />
+                <p v-if="isCompleted">Artifact credit is weighted by your buff history through completion.</p>
+                <p v-else>
+                  Assumes you keep producing at your current rate until completion. Artifact credit is weighted by your
+                  buff history through now, then by the equipment scenarios for the rest of the contract.
+                </p>
+              </template>
+            </tippy>
+          </dd>
+        </div>
         <div class="sm:col-span-1">
           <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Total earnings boost</dt>
           <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">
@@ -335,6 +396,7 @@
               :coop-status="status"
               :target="leagueStatus.finalTarget"
               :custom-egg-id="contract.customEggId"
+              :score-forecasts="contributorScoreForecasts"
             />
           </div>
         </div>
@@ -347,11 +409,24 @@
 import { computed, defineComponent, inject, PropType, ref, toRefs } from 'vue';
 import { Tippy } from 'vue-tippy';
 
-import { CoopStatus, eggIconPath, formatEIValue, formatDuration, getModifiers } from '@/lib';
-import { getLocalStorageNoPrefix, setLocalStorageNoPrefix } from 'lib';
+import {
+  ContractCompletionStatus,
+  ContractScoreRange,
+  Contributor,
+  CoopStatus,
+  dashboardScoreRangeBasis,
+  eggIconPath,
+  forecastContractScore,
+  formatEIValue,
+  formatDuration,
+  getModifiers,
+  inventoryScenarioRates,
+  artifactBonusesFromInventoryDb,
+} from '@/lib';
+import { ei, getLocalStorageNoPrefix, Inventory, setLocalStorageNoPrefix } from 'lib';
 import { completionStatusFgColorClass, completionStatusBgColorClass } from '@/styles';
 import { devmodeKey } from '@/symbols';
-import { eggTooltip } from '@/utils';
+import { eggTooltip, formatWithThousandSeparators } from '@/utils';
 import BaseIcon from 'ui/components/BaseIcon.vue';
 import BaseWarning from 'ui/components/BaseWarning.vue';
 import ContractLeagueLabel from '@/components/ContractLeagueLabel.vue';
@@ -411,10 +486,30 @@ export default defineComponent({
       type: Object as PropType<CoopStatus>,
       required: true,
     },
+    userId: {
+      type: String as PropType<string | undefined>,
+      default: undefined,
+    },
+    userName: {
+      type: String as PropType<string | undefined>,
+      default: undefined,
+    },
+    coopUserId: {
+      type: String as PropType<string | undefined>,
+      default: undefined,
+    },
+    artifactsDb: {
+      type: Object as PropType<ei.IArtifactsDB | null>,
+      default: null,
+    },
+    artifactSlots: {
+      type: Number,
+      default: 4,
+    },
   },
   setup(props) {
     const devmode = inject(devmodeKey);
-    const { status } = toRefs(props);
+    const { status, userId, userName, coopUserId, artifactsDb, artifactSlots } = toRefs(props);
 
     const grades = computed(() => ['GRADE_C', 'GRADE_B', 'GRADE_A', 'GRADE_AA', 'GRADE_AAA'] as const);
     const contract = computed(() => status.value.contract!);
@@ -442,6 +537,7 @@ export default defineComponent({
       }
       return 0;
     });
+    const isCompleted = computed(() => leagueStatus.value.completionStatus === ContractCompletionStatus.HasCompleted);
 
     function applyRecentWindow() {
       setLocalStorageNoPrefix(RECENT_WINDOW_KEY, String(recentWindowSeconds.value));
@@ -491,6 +587,124 @@ export default defineComponent({
       () => expectedFinalCompletionDateRecentOfflineAdjusted.value.unix() - startDate.value
     );
 
+    const myContributor = computed(() => {
+      if (coopUserId.value) {
+        const byUuid = status.value.contributors.find(c => c.uuid === coopUserId.value);
+        if (byUuid) return byUuid;
+      }
+      if (userId.value) {
+        const byId = status.value.contributors.find(c => c.id === userId.value);
+        if (byId) return byId;
+      }
+      if (userName.value) {
+        const byName = status.value.contributors.filter(c => c.name === userName.value);
+        if (byName.length === 1) return byName[0];
+      }
+      return null;
+    });
+
+    const scoreWindow = computed(() => {
+      const spec = gradeSpec.value;
+      const statusLeague = leagueStatus.value;
+      if (!spec?.lengthSeconds || !statusLeague) return null;
+      const lengthSeconds = spec.lengthSeconds;
+      const elapsedSeconds = lengthSeconds - status.value.secondsRemaining;
+      if (!(elapsedSeconds >= 0)) return null;
+
+      if (isCompleted.value) {
+        return {
+          lengthSeconds,
+          elapsedSeconds,
+          durationSeconds: completionTime.value > 0 ? completionTime.value : elapsedSeconds,
+        };
+      }
+      if (statusLeague.hasEnded) return null;
+      const readySeconds = expectedTimeToCompleteRecentOfflineAdjusted.value;
+      if (!Number.isFinite(readySeconds) || readySeconds < 0) return null;
+      return { lengthSeconds, elapsedSeconds, durationSeconds: elapsedSeconds + readySeconds };
+    });
+
+    const inventory = computed(() => (artifactsDb.value ? new Inventory(artifactsDb.value) : null));
+    const bestArtifacts = computed(() => artifactBonusesFromInventoryDb(artifactsDb.value));
+    const myScenarioRates = computed(() => {
+      const me = myContributor.value;
+      const inv = inventory.value;
+      if (!me || !inv || !me.farmShared) return null;
+      const { hourlyLayingRateUncapped, hourlyShippingCapacity } = me;
+      if (hourlyLayingRateUncapped == null || hourlyShippingCapacity == null) return null;
+      const currentLayMultiplier = me.artifacts.eggLayingRateMultiplier;
+      const currentShippingMultiplier = me.artifacts.shippingCapacityMultiplier;
+      if (!(currentLayMultiplier > 0) || !(currentShippingMultiplier > 0)) return null;
+      return inventoryScenarioRates(
+        me.artifacts,
+        inv,
+        artifactSlots.value,
+        hourlyLayingRateUncapped / currentLayMultiplier,
+        hourlyShippingCapacity / currentShippingMultiplier
+      );
+    });
+
+    const contributorScoreForecasts = computed(() => {
+      const window = scoreWindow.value;
+      const statusLeague = leagueStatus.value;
+      if (!window || !statusLeague) return null;
+      const coopCapacity = contract.value.maxCoopSize ?? status.value.contributors.length;
+      const members = status.value.contributors.length;
+      const observedAt = status.value.refreshTime.unix();
+      const forecasts = new Map<Contributor, ContractScoreRange | null>();
+      for (const contributor of status.value.contributors) {
+        const isSelf = contributor === myContributor.value;
+        forecasts.set(
+          contributor,
+          forecastContractScore({
+            grade: grade.value,
+            lengthSeconds: window.lengthSeconds,
+            elapsedSeconds: window.elapsedSeconds,
+            durationSeconds: window.durationSeconds,
+            coopCapacity,
+            members,
+            finalTarget: statusLeague.finalTarget,
+            eggsLaid: contributor.eggsLaid,
+            offlineEggs: contributor.offlineEggs,
+            eggsPerHour: contributor.eggsPerHour,
+            hourlyLayingRateUncapped: contributor.hourlyLayingRateUncapped,
+            hourlyShippingCapacity: contributor.hourlyShippingCapacity,
+            buffHistory: contributor.buffHistory,
+            equippedArtifacts: contributor.farmShared ? contributor.artifacts : null,
+            bestArtifacts: isSelf ? bestArtifacts.value : null,
+            scenarioRates: isSelf ? myScenarioRates.value : null,
+            completed: isCompleted.value,
+            observedAt,
+          })
+        );
+      }
+      return forecasts;
+    });
+
+    const scoreForecast = computed(() => {
+      const me = myContributor.value;
+      return me ? (contributorScoreForecasts.value?.get(me) ?? null) : null;
+    });
+
+    const scoreDisplay = computed(() => {
+      const forecast = scoreForecast.value;
+      if (!forecast) return null;
+      const { min, max } = forecast;
+      const range = (lo: number, hi: number, format: (value: number) => string): string => {
+        const a = Math.min(lo, hi);
+        const b = Math.max(lo, hi);
+        return a === b ? format(a) : `${format(a)}–${format(b)}`;
+      };
+      return {
+        ratio: range(min.ratio, max.ratio, value => value.toFixed(3)),
+        buff: range(min.buffTimeValue, max.buffTimeValue, value => formatWithThousandSeparators(Math.round(value))),
+        teamwork: range(min.teamworkScore, max.teamworkScore, value => value.toFixed(3)),
+        tokenCredit:
+          min.tokenCredit === max.tokenCredit ? null : `${min.tokenCredit.toFixed(2)}–${max.tokenCredit.toFixed(2)}%`,
+        score: range(min.score, max.score, value => formatWithThousandSeparators(value)),
+      };
+    });
+
     return {
       devmode,
       contract,
@@ -513,6 +727,7 @@ export default defineComponent({
       max: Math.max,
       grades,
       completionTime,
+      isCompleted,
       recentWindowSeconds,
       recentWindowLabel,
       recentWindowOptions: RECENT_WINDOW_OPTIONS,
@@ -522,6 +737,11 @@ export default defineComponent({
       recentDuration,
       recentContributors,
       recentEggsPerHour,
+      scoreForecast,
+      scoreDisplay,
+      dashboardScoreRangeBasis,
+      contributorScoreForecasts,
+      formatWithThousandSeparators,
     };
   },
 });

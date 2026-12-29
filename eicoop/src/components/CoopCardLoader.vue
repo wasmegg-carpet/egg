@@ -1,6 +1,14 @@
 <template>
   <div class="relative">
-    <coop-card v-if="coopStatus" :status="coopStatus" />
+    <coop-card
+      v-if="coopStatus"
+      :status="coopStatus"
+      :user-id="userId"
+      :user-name="userName"
+      :coop-user-id="coopUserId"
+      :artifacts-db="artifactsDb"
+      :artifact-slots="artifactSlots"
+    />
     <coop-card-skeleton v-else :contract-id="contractId" :coop-code="coopCode" :contract="knownContract" />
     <div
       v-if="loading || error"
@@ -60,6 +68,26 @@ export default defineComponent({
     refreshKey: {
       type: Number,
       default: 0,
+    },
+    userId: {
+      type: String as PropType<string | undefined>,
+      default: undefined,
+    },
+    userName: {
+      type: String as PropType<string | undefined>,
+      default: undefined,
+    },
+    coopUserId: {
+      type: String as PropType<string | undefined>,
+      default: undefined,
+    },
+    artifactsDb: {
+      type: Object as PropType<ei.IArtifactsDB | null | undefined>,
+      default: undefined,
+    },
+    artifactSlots: {
+      type: Number,
+      default: 4,
     },
   },
   emits: {

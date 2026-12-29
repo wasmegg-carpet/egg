@@ -188,6 +188,10 @@
       :known-grade="params.grade"
       :refresh-key="coopRefreshKey"
       :user-id="userId"
+      :user-name="nickname"
+      :coop-user-id="params.coopUserId"
+      :artifacts-db="artifactsDb"
+      :artifact-slots="artifactSlots"
       :from-dashboard="true"
     />
   </template>
@@ -256,7 +260,9 @@ export default defineComponent({
     const progress = computed(() => backup.value.game!);
     const userId = computed(() => backup.value.eiUserId!);
     const nickname = computed(() => backup.value.userName!);
+    const artifactsDb = computed(() => backup.value.artifactsDb ?? null);
     const hasProPermit = computed(() => progress.value.permitLevel === 1);
+    const artifactSlots = computed(() => (hasProPermit.value ? 4 : 2));
     const prophecyEggsProgress = computed(() => getProphecyEggsProgress(backup.value));
     const truthEggs = computed(() => getNumTruthEggs(backup.value));
     const prophecyEggs = computed(() => prophecyEggsProgress.value.completed);
@@ -278,6 +284,7 @@ export default defineComponent({
           contract: coop.contract ?? undefined,
           league: (coop.league as ContractLeague) ?? undefined,
           grade: coop.grade ?? ei.Contract.PlayerGrade.GRADE_UNSET,
+          coopUserId: coop.coopUserId ?? undefined,
         }))
     );
     const soloStatuses = computed(() =>
@@ -303,6 +310,8 @@ export default defineComponent({
       backupTime,
       userId,
       nickname,
+      artifactsDb,
+      artifactSlots,
       hasProPermit,
       prophecyEggsProgress,
       prophecyEggs,

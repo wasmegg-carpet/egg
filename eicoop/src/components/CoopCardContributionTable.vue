@@ -136,6 +136,18 @@
           </svg>
         </td>
         <td
+          v-if="scoreForecasts"
+          class="px-4 py-1 whitespace-nowrap text-center text-sm text-gray-500 dark:text-gray-200 tabular-nums"
+        >
+          <span
+            v-if="scoreForecastFor(contributor)"
+            v-tippy="{ content: scoreTooltip(contributor), allowHTML: true }"
+            class="hover:cursor-help"
+            >{{ scoreLabel(contributor) }}</span
+          >
+          <template v-else>&ndash;</template>
+        </td>
+        <td
           v-if="showOptionalColumn.finalized"
           class="px-4 py-1 whitespace-nowrap text-center text-sm text-gray-500 dark:text-gray-200 tabular-nums"
         >
@@ -334,7 +346,18 @@
 <script setup lang="ts">
 import { computed, ref, toRefs, inject, Ref } from 'vue';
 
-import { ArtifactSet, CoopStatus, boostIconPath, boostName, eggIconPath, ei, formatEIValue } from '@/lib';
+import {
+  ArtifactSet,
+  ContractScoreRange,
+  Contributor,
+  CoopStatus,
+  boostIconPath,
+  boostName,
+  coopScoreRangeBasis,
+  eggIconPath,
+  ei,
+  formatEIValue,
+} from '@/lib';
 import { getSessionStorage, setSessionStorage, formatWithThousandSeparators, renderNonempty } from '@/utils';
 import { devmodeKey } from '@/symbols';
 import BaseClickToCopy from '@/components/BaseClickToCopy.vue';
@@ -366,7 +389,7 @@ const optionalColumnIds = [
   'offlineEggs',
 ] as const;
 
-type ColumnId = requiredColumnIds[number] | OptionalColumnId;
+type ColumnId = requiredColumnIds[number] | OptionalColumnId | 'estimatedScore';
 type OptionalColumnId = (typeof optionalColumnIds)[number];
 
 type ColumnSpec = {
@@ -378,9 +401,15 @@ type ColumnSpec = {
   tooltip?: string;
 };
 
-const props = defineProps<{ egg: ei.Egg; coopStatus: CoopStatus; target: number; customEggId?: string | null }>();
+const props = defineProps<{
+  egg: ei.Egg;
+  coopStatus: CoopStatus;
+  target: number;
+  customEggId?: string | null;
+  scoreForecasts?: Map<Contributor, ContractScoreRange | null> | null;
+}>();
 
-const { egg, coopStatus, target, customEggId } = toRefs(props);
+const { egg, coopStatus, target, customEggId, scoreForecasts } = toRefs(props);
 const devmode = inject(devmodeKey);
 
 const showOptionalColumn = computed(() => {
@@ -397,6 +426,13 @@ const columns: Ref<ColumnSpec[]> = computed(() => {
       name: 'Player',
     },
   ];
+  if (scoreForecasts.value) {
+    cols.push({
+      id: 'estimatedScore',
+      name: 'Est. CS',
+      tooltip: `Estimated contract score range. ${coopScoreRangeBasis}`,
+    });
+  }
   if (showOptionalColumn.value.finalized) {
     cols.push({
       id: 'finalized',
@@ -557,6 +593,12 @@ const sortedContributors = computed(() => {
       case 'offlineTimeStr':
         cmp = c1.offlineSeconds - c2.offlineSeconds;
         break;
+      case 'estimatedScore': {
+        const f1 = scoreForecasts.value?.get(c1);
+        const f2 = scoreForecasts.value?.get(c2);
+        cmp = (f1?.max.score ?? 0) - (f2?.max.score ?? 0);
+        break;
+      }
       default:
         cmp = (c1[sortBy.value] || 0) - (c2[sortBy.value] || 0);
     }
@@ -565,4 +607,57 @@ const sortedContributors = computed(() => {
   });
   return sortAscending.value ? sorted : sorted.reverse();
 });
+
+function scoreForecastFor(contributor: Contributor): ContractScoreRange | null {
+  return scoreForecasts.value?.get(contributor) ?? null;
+}
+
+function scoreLabel(contributor: Contributor): string {
+  const range = scoreForecastFor(contributor);
+  if (!range) return '';
+  if (range.min.score === range.max.score) {
+    return formatWithThousandSeparators(range.min.score);
+  }
+  return `${formatWithThousandSeparators(range.min.score)}–${formatWithThousandSeparators(range.max.score)}`;
+}
+
+function scoreTooltip(contributor: Contributor): string {
+  const range = scoreForecastFor(contributor);
+  if (!range) return '';
+  const { min, max } = range;
+  const rangeText = (lo: number, hi: number, format: (value: number) => string): string => {
+    const a = Math.min(lo, hi);
+    const b = Math.max(lo, hi);
+    return a === b ? format(a) : `${format(a)}–${format(b)}`;
+  };
+  const label = (text: string): string =>
+    `<span style="display: inline-block; width: 8.5em; text-align: right;">${text}:</span>`;
+  const lines = [
+    `${label('Contr. Ratio')} <span class="text-blue-300">${rangeText(min.ratio, max.ratio, value =>
+      value.toFixed(3)
+    )}</span>`,
+    `${label('Pred. Buff')} <span class="text-blue-300">${rangeText(min.buffTimeValue, max.buffTimeValue, value =>
+      formatWithThousandSeparators(Math.round(value))
+    )}</span>`,
+    `${label('Pred. Teamwork')} <span class="text-blue-300">${rangeText(min.teamworkScore, max.teamworkScore, value =>
+      value.toFixed(3)
+    )}</span>`,
+  ];
+  if (min.tokenCredit !== max.tokenCredit) {
+    lines.push(
+      `${label('Token credit')} <span class="text-blue-300">${min.tokenCredit.toFixed(2)}–${max.tokenCredit.toFixed(2)}%</span>`
+    );
+  }
+  lines.push(
+    `${label('Pred. CS')} <span class="text-blue-300 font-semibold">${rangeText(min.score, max.score, value =>
+      formatWithThousandSeparators(value)
+    )}</span>`
+  );
+  const parts: string[] = ['<p>Estimated contract score range.</p>'];
+  if (min.score !== max.score) {
+    parts.push(`<p class="mt-2">${coopScoreRangeBasis}</p>`);
+  }
+  parts.push(`<p class="mt-2">${lines.join('<br>')}</p>`);
+  return parts.join('');
+}
 </script>

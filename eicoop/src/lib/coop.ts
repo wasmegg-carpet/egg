@@ -183,6 +183,7 @@ export class CoopStatus {
 
 export class Contributor {
   id: string;
+  uuid: string | null;
   name: string;
   eggsLaid: number;
   eggsPerHour: number;
@@ -196,6 +197,7 @@ export class Contributor {
   isLeeching: boolean; // New in v1.20.8
   earningsBoost: number;
   eggLayingRateBoost: number;
+  buffHistory: ei.ICoopBuffState[];
   // New in v1.20.8, not available for coops before that or (maybe) contributors
   // on lower app versions.
   tokensSpent: number | null;
@@ -218,6 +220,7 @@ export class Contributor {
 
   constructor(contributor: ei.ContractCoopStatusResponse.IContributionInfo) {
     this.id = contributor.userId!;
+    this.uuid = contributor.uuid ?? null;
     this.name = contributor.userName!;
     this.eggsLaid = contributor.contributionAmount!;
     this.eggsPerHour = contributor.contributionRate! * 3600;
@@ -232,8 +235,9 @@ export class Contributor {
     this.isLeeching = contributor.leech!;
     this.earningsBoost = 0;
     this.eggLayingRateBoost = 0;
-    if (Array.isArray(contributor.buffHistory) && contributor.buffHistory.length > 0) {
-      const currentBuff = contributor.buffHistory[contributor.buffHistory.length - 1];
+    this.buffHistory = Array.isArray(contributor.buffHistory) ? contributor.buffHistory : [];
+    if (this.buffHistory.length > 0) {
+      const currentBuff = this.buffHistory[this.buffHistory.length - 1];
       this.earningsBoost = currentBuff.earnings! - 1;
       this.eggLayingRateBoost = currentBuff.eggLayingRate! - 1;
     }
