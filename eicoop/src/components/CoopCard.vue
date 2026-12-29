@@ -304,6 +304,18 @@
             </tippy>
           </dd>
         </div>
+        <div class="sm:col-span-1">
+          <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Total earnings boost</dt>
+          <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">
+            {{ (status.totalEarningsBoost * 100).toFixed(0) }}%
+          </dd>
+        </div>
+        <div class="sm:col-span-1">
+          <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Total egg laying rate boost</dt>
+          <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">
+            {{ (status.totalEggLayingRateBoost * 100).toFixed(0) }}%
+          </dd>
+        </div>
         <div v-if="scoreForecast" class="sm:col-span-1">
           <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Estimated contract score</dt>
           <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">
@@ -363,18 +375,6 @@
                 </p>
               </template>
             </tippy>
-          </dd>
-        </div>
-        <div class="sm:col-span-1">
-          <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Total earnings boost</dt>
-          <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">
-            {{ (status.totalEarningsBoost * 100).toFixed(0) }}%
-          </dd>
-        </div>
-        <div class="sm:col-span-1">
-          <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">Total egg laying rate boost</dt>
-          <dd class="mt-1 text-sm text-gray-900 dark:text-gray-100">
-            {{ (status.totalEggLayingRateBoost * 100).toFixed(0) }}%
           </dd>
         </div>
       </dl>
