@@ -50,6 +50,7 @@
     <li><tool-description id="enlightenment" @visit="onvisit" /></li>
     <li><tool-description id="smart-assistant" @visit="onvisit" /></li>
     <li><tool-description id="shell-company" @visit="onvisit" /></li>
+    <li><tool-description id="can-i-solo-this" @visit="onvisit" /></li>
     <li><tool-description id="eggs-laid" @visit="onvisit" /></li>
     <li><tool-description id="mission-planner" @visit="onvisit" /></li>
   </ul>

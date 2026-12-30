@@ -199,6 +199,7 @@ const entries: ({
   idToTool.get('enlightenment')!,
   idToTool.get('smart-assistant')!,
   idToTool.get('shell-company')!,
+  idToTool.get('can-i-solo-this')!,
   idToTool.get('eggs-laid')!,
   idToTool.get('mission-planner')!,
 
