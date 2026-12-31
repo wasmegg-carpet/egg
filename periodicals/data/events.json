@@ -30526,5 +30526,23 @@
     "startTimestamp": 1798650000,
     "type": "piggy-boost",
     "ultra": false
+  },
+  {
+    "endTimestamp": 1798822800,
+    "id": "event-12-31",
+    "message": "80% OFF HEN HOUSES!",
+    "multiplier": 0.2,
+    "startTimestamp": 1798736400,
+    "type": "hab-sale",
+    "ultra": false
+  },
+  {
+    "endTimestamp": 1798822800,
+    "id": "ultra-12-31",
+    "message": "15% OFF SHELLS!",
+    "multiplier": 0.85,
+    "startTimestamp": 1798736400,
+    "type": "shell-sale",
+    "ultra": true
   }
 ]
