@@ -30544,5 +30544,14 @@
     "startTimestamp": 1798736400,
     "type": "shell-sale",
     "ultra": true
+  },
+  {
+    "endTimestamp": 1798909200,
+    "id": "event-1-1",
+    "message": "70% OFF RESEARCH!",
+    "multiplier": 0.3,
+    "startTimestamp": 1798822800,
+    "type": "research-sale",
+    "ultra": false
   }
 ]
