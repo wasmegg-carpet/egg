@@ -86,8 +86,8 @@ const ascensionStartTime = computed(() => {
   const { ascensionDate, ascensionTime } = planStore;
 
   // Parse the date and time
-  // Format: "YYYY-MM-DD HH:MM"
-  const dateTimeStr = `${ascensionDate}T${ascensionTime}:00`;
+  // Format: "YYYY-MM-DD HH:MM", or "HH:MM:SS"
+  const dateTimeStr = `${ascensionDate}T${ascensionTime}`;
 
   try {
     // Parse the date (assumes local timezone for simplicity)

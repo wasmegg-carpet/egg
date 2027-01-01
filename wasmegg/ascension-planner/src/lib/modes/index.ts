@@ -24,6 +24,7 @@ export { resetAllStores } from './reset';
 export { initStartFromScratch } from './startFromScratch';
 export { initLoadPlan } from 'lib/planners/modes/loadPlan';
 export { initPlanFuture } from './planFuture';
+export { startFromPlanEnd } from './startFromPlanEnd';
 export { initContinueCurrent } from './continueCurrent';
 export { initReconcile, refreshReconcile } from 'lib/planners/modes/reconcile';
 export * from './utils';

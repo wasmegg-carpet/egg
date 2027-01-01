@@ -413,13 +413,13 @@ export function getNextTimeInTimezone(
 }
 
 /**
- * Parses a YYYY-MM-DD and HH:MM string in a specific IANA timezone to a Unix timestamp.
+ * Parses a YYYY-MM-DD and HH:MM (or HH:MM:SS) string in a specific IANA timezone to a Unix timestamp.
  */
 export function getLocalTimestampInTimezone(dateStr: string, timeStr: string, timezone: string): number {
     const [y, m, d] = dateStr.split('-').map(Number);
-    const [h, min] = timeStr.split(':').map(Number);
+    const [h, min, sec = 0] = timeStr.split(':').map(Number);
 
-    const guessUTC = Date.UTC(y, m - 1, d, h, min, 0);
+    const guessUTC = Date.UTC(y, m - 1, d, h, min, sec);
     const offset = getTimezoneOffsetAt(timezone, Math.floor(guessUTC / 1000));
     return Math.floor((guessUTC - offset * 1000) / 1000);
 }

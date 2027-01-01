@@ -164,6 +164,30 @@ export function getThresholdForTE(teNumber: number): number {
 }
 
 /**
+ * Claimed TE plus the fraction of the way to the next one, e.g. 52.37. Whole while TE are pending, and
+ * once an egg has all 98.
+ */
+export function teWithProgress(delivered: number, earnedTE: number): number {
+  if (earnedTE >= MAX_TE_PER_EGG || countTEThresholdsPassed(delivered) !== earnedTE) return earnedTE;
+  const from = getThresholdForTE(earnedTE);
+  return earnedTE + (delivered - from) / (getThresholdForTE(earnedTE + 1) - from);
+}
+
+/** Eggs delivered at a TE count with a fraction: the inverse of `teWithProgress`. */
+export function eggsForTE(te: number): number {
+  const whole = Math.floor(te);
+  const from = getThresholdForTE(whole);
+  return from + (te - whole) * (getThresholdForTE(whole + 1) - from);
+}
+
+/** `teWithProgress` to 2 decimals, cut rather than rounded so 52.999 never reads as 53. */
+export function formatTEWithProgress(delivered: number, earnedTE: number): string {
+  // The nudge keeps a typed 52.37 from coming back as 52.36 through float error.
+  const hundredths = Math.floor((teWithProgress(delivered, earnedTE) - earnedTE) * 100 + 1e-6);
+  return String(earnedTE + Math.min(99, hundredths) / 100);
+}
+
+/**
  * Calculate eggs needed to reach a target TE from current state.
  * @param currentDelivered - Current eggs delivered
  * @param targetTE - Target TE number (1-98)

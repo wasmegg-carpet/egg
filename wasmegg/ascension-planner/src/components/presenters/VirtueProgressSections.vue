@@ -85,9 +85,10 @@
                 <span class="text-[9px] font-black text-slate-400 uppercase tracking-widest truncate">TE <span class="text-slate-300 font-bold ml-0.5">/ 98</span></span>
                 <input
                   type="number"
-                  :value="teEarned[egg]"
+                  :value="formatTEWithProgress(eggsDelivered[egg], teEarned[egg])"
                   :min="0"
                   :max="98"
+                  step="any"
                   class="input-premium w-full text-right text-sm font-mono-premium font-bold text-slate-900"
                   @change="handleTEEarnedChange(egg, ($event.target as HTMLInputElement).value)"
                   @keydown.enter="($event.target as HTMLInputElement).blur()"
@@ -208,6 +209,7 @@ import type { ArtifactSetName, VirtueEgg } from '@/types';
 import { VIRTUE_EGG_NAMES } from '@/types';
 import type { EquippedArtifact } from '@/lib/artifacts';
 import { createEmptyLoadout, artifactSlotCount } from '@/lib/artifacts';
+import { formatTEWithProgress } from '@/lib/truthEggs';
 import { FUEL_ORDER } from '@/stores/fuelTank';
 import { formatNumber, parseNumber } from '@/lib/format';
 import ArtifactSelector from 'ui/components/planners/ArtifactSelector.vue';
@@ -261,7 +263,7 @@ function handleEggsDeliveredChange(egg: VirtueEgg, inputValue: string) {
 }
 
 function handleTEEarnedChange(egg: VirtueEgg, inputValue: string) {
-  const value = parseInt(inputValue);
+  const value = parseFloat(inputValue);
   if (!isNaN(value)) {
     emit('set-te-earned', egg, value);
   }

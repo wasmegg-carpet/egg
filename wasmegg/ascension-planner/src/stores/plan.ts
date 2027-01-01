@@ -5,6 +5,7 @@
 import { defineStore } from 'pinia';
 import type { VirtueEgg } from '@/types';
 import { getLocalTimestampInTimezone } from 'lib/planners/events';
+import { formatUnixToDateInput, formatUnixToTimeInput } from '@/lib/format';
 
 /**
  * Get the user's detected timezone.
@@ -56,7 +57,7 @@ export interface VirtueState {
 
   // Ascension start time
   ascensionDate: string; // YYYY-MM-DD format
-  ascensionTime: string; // HH:MM format
+  ascensionTime: string; // HH:MM, or HH:MM:SS when it starts partway through a minute
   ascensionTimezone: string; // IANA timezone identifier
   bankValue: number; // Current gems in bank
   population: number; // Current chickens on farm
@@ -211,6 +212,16 @@ export const usePlanStore = defineStore('virtue', {
 
       this.ascensionDate = `${year}-${month}-${day}`;
       this.ascensionTime = `${hours}:${minutes}`;
+    },
+
+    /**
+     * Start at an exact Unix timestamp (whole seconds), shown in the selected timezone.
+     */
+    setAscensionStart(timestampSeconds: number) {
+      const seconds = timestampSeconds % 60;
+      const time = formatUnixToTimeInput(timestampSeconds, this.ascensionTimezone);
+      this.ascensionDate = formatUnixToDateInput(timestampSeconds, this.ascensionTimezone);
+      this.ascensionTime = seconds ? `${time}:${String(seconds).padStart(2, '0')}` : time;
     },
 
     /**

@@ -1,4 +1,5 @@
 <template>
+  <StartFromPlanPicker v-if="canStartFromPlan" class="mb-4" @select="handleStartFromPlan" />
   <InitialStateDisplay
     ref="displayRef"
     :has-data="store.hasData"
@@ -74,11 +75,14 @@ import { useShippingCapacityStore } from 'lib/planners/stores/shippingCapacity';
 import { useSilosStore } from 'lib/planners/stores/silos';
 import InitialStateDisplay from 'ui/components/planners/presenters/InitialStateDisplay.vue';
 import AscensionSettingsRows from '@/components/presenters/AscensionSettingsRows.vue';
+import StartFromPlanPicker from '@/components/StartFromPlanPicker.vue';
 import VirtueProgressSections from '@/components/presenters/VirtueProgressSections.vue';
 import type { VirtueEgg, Action, ArtifactSetName } from '@/types';
 import { VIRTUE_EGGS } from '@/types';
 import type { EquippedArtifact } from '@/lib/artifacts';
 import { calculateClothedTEForSet } from '@/lib/artifacts';
+import { startFromPlanEnd } from '@/lib/modes';
+import type { PlanEnd } from '@/lib/planEnd';
 
 const store = useInitialStateStore();
 const planStore = usePlanStore();
@@ -118,6 +122,17 @@ const earningsClothedTe = computed<number | null>(() => {
   });
 });
 
+
+// A plan that continues a live farm starts from that farm, and a reconciled one is fixed.
+const canStartFromPlan = computed(() => {
+  const payload = startAction.value?.payload;
+  return store.hasData && !actionsStore.isReconciling && !payload?.initialFarmState && !payload?.isQuickContinue;
+});
+
+function handleStartFromPlan(end: PlanEnd) {
+  startFromPlanEnd(end);
+  updateInitialSnapshotAndRecalculate();
+}
 
 function handleSetEpicResearchLevel(id: string, level: number) {
   store.setEpicResearchLevel(id, level);

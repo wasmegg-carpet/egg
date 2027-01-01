@@ -60,6 +60,12 @@ Unlike the old interleaved code, each mode now computes the initial snapshot **e
 3.  `const initialSnapshot = computeSnapshot(...)`
 4.  `await actionsStore.setInitialSnapshot(initialSnapshot)`
 
+### Starting from a planned ascension
+Initial State can start the open plan where a library plan ends. This is not a mode: `startFromPlanEnd()` edits an already initialized plan, like any other Initial State edit, and doesn't reset stores.
+-   From the picked plan (`src/lib/planEnd.ts`): end time (as the ascension start, to the second), eggs delivered, TE (pending TE claimed), fuel tank, Soul Eggs and shift count.
+-   Left alone: epic research, colleggtibles, artifacts, permit, and the plan's actions, which are recalculated.
+-   Not offered when the plan continues a live farm or is being reconciled.
+
 ---
 
 ## 3. Directory Structure

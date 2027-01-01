@@ -15,7 +15,7 @@ import {
   countTEThresholdsPassed,
   pendingTruthEggs,
   nextTEThreshold,
-  getThresholdForTE,
+  eggsForTE,
   eggsNeededForTE,
   MAX_TE,
   MAX_TOTAL_TE,
@@ -152,15 +152,14 @@ export const useTruthEggsStore = defineStore('truthEggs', {
     },
 
     /**
-     * Set TE earned and auto-sync eggs delivered to minimum for that threshold.
+     * Set TE earned and auto-sync eggs delivered to match. A fraction (52.37) is progress to the next TE:
+     * it goes into eggs delivered, and only the whole part counts as earned.
      * Use this when the user edits TE earned in the UI.
      */
     setTEEarnedWithSync(egg: VirtueEgg, count: number) {
       const clampedTE = Math.max(0, Math.min(MAX_TE, count));
-      this.teEarned[egg] = clampedTE;
-      // Set eggs delivered to minimum for this threshold
-      const minEggs = getThresholdForTE(clampedTE);
-      this.eggsDelivered[egg] = minEggs;
+      this.teEarned[egg] = Math.floor(clampedTE);
+      this.eggsDelivered[egg] = eggsForTE(clampedTE);
     },
 
     /**
